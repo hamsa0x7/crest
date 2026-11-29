@@ -95,6 +95,7 @@ export function applyDisplay(offset = pageCss(settings.get().display.offset), y?
     line: here.line,
     along: windowLength(dock, stale),
     depth: windowDepth(),
+    behind: b.behind,
   });
 }
 

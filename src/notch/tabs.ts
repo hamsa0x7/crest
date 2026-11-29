@@ -83,11 +83,17 @@ import { AgentsView } from "../features/agents/AgentsView";
 import { CalcView } from "../features/calc/CalcView";
 import { ScreenTimeView } from "../features/screentime/ScreenTimeView";
 import { WallpapersView } from "../features/wallpapers/WallpapersView";
+import { Translate } from "../ui/iconset";
+import { TranslateView } from "../features/translate/TranslateView";
+import { Files } from "../ui/iconset";
+import { FilesView } from "../features/files/FilesView";
 import { pluginTab } from "../features/plugins/tabs";
-import { isMac } from "../platform/native";
+import { isLinux, noWinApis } from "../platform/native";
 
 /** Tools built on Windows APIs with no Mac version yet (src-tauri/src/macos/); a Mac doesn't list them. */
-const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "vault", "terminal", "launcher", "notices", "capture", "recorder", "camera", "downloader"]);
+/** Tools whose backend has no Linux version yet (wallpapers and screen time answer "unsupported" there). */
+const NOT_ON_LINUX = new Set(["wallpapers", "screentime"]);
+const WINDOWS_ONLY = new Set(["shelf", "system", "discord", "vault", "terminal", "launcher", "notices", "capture", "recorder", "camera", "files"]);
 
 /**
  * Registry of all tools in the open notch. New tool = new entry here
@@ -118,7 +124,7 @@ export const tabs: NotchTab[] = ([
     // follows the settings.
     get size() {
       const { quotes, search, overview } = settings.get().productivity;
-      return { w: 520, h: overviewHeight(overview, isMac) + (quotes ? QUOTE_LINE_H : 0) + (search !== "off" ? SEARCH_LINE_H : 0) };
+      return { w: 520, h: overviewHeight(overview, noWinApis) + (quotes ? QUOTE_LINE_H : 0) + (search !== "off" ? SEARCH_LINE_H : 0) };
     },
     View: OverviewView,
   },
@@ -156,7 +162,9 @@ export const tabs: NotchTab[] = ([
   { id: "calc", hue: "indigo", label: "Rechner", icon: Calculator, size: { w: 600, h: 320 }, View: CalcView },
   { id: "screentime", hue: "purple", label: "Bildschirmzeit", icon: Hourglass, size: { w: 600, h: 340 }, View: ScreenTimeView },
   { id: "wallpapers", hue: "sky", label: "Hintergründe", icon: ImageSquare, size: { w: 620, h: 440 }, View: WallpapersView },
-] satisfies NotchTab[]).filter((t) => !isMac || !WINDOWS_ONLY.has(t.id));
+  { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
+  { id: "files", hue: "lime", label: "Dateien", icon: Files, size: { w: 580, h: 340 }, View: FilesView },
+] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id)) && !(isLinux && NOT_ON_LINUX.has(t.id)));
 
 export const getActiveTabs = (): NotchTab[] => resolveTabs(tabs);
 

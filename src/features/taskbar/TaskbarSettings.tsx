@@ -9,7 +9,7 @@ import { liveSupport } from "../../notch/glass/live";
 import { nav } from "../../notch/nav";
 import type { PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
-import { isMac, isNative } from "../../platform/native";
+import { isNative, noWinApis } from "../../platform/native";
 import { build, taskbar, type KeysStatus } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { CrestMark } from "../../ui/CrestMark";
@@ -40,7 +40,7 @@ export function useTaskbarShown(): boolean {
   const demo = demoBarOffered.use();
   const [offered, setOffered] = useState(false);
   useEffect(() => void build.info().then((b) => setOffered(b.taskbar)), []);
-  return taskbarShown({ native: isNative, mac: isMac, dev: import.meta.env.DEV, offered, enabled, demo });
+  return taskbarShown({ native: isNative, mac: noWinApis, dev: import.meta.env.DEV, offered, enabled, demo });
 }
 
 /** The bar's zones, physical: left stays left in a right-to-left language. */
@@ -55,7 +55,7 @@ const APPS_ON_LABEL: Record<AppsOn, string> = { all: "Allen Taskleisten", main: 
 
 /** Taskbar → General: the bar on or off, whether it slides away when a window touches it, what a double click beside its buttons does, and where the system icons it leaves out are. */
 export function TaskbarGeneral() {
-  const { enabled, autoHide, shape, emptyDouble, flashing, wheelVolume, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
+  const { enabled, autoHide, activeScreenOnly, shape, emptyDouble, flashing, wheelVolume, batteryPercent, allScreens, appsOn, clockAll, winKeys } = settings.use().taskbar;
   // Bars that stay up with auto-hide on (Rust front.rs `stays_up`), read as the page opens and when the switch changes.
   const [blocked, setBlocked] = useState(0);
   useEffect(() => void taskbar.slideBlocked().then(setBlocked, () => {}), [autoHide]);
@@ -75,9 +75,11 @@ export function TaskbarGeneral() {
         ? t("Ein anderes Programm belegt einige dieser Tasten")
         : keys === "held"
           ? t("Windows gibt diese Tasten auf diesem PC nicht frei, sie bleiben bei Windows")
-          : keys === "failed"
-            ? t("Der Explorer ließ sich nicht neu starten, die Tasten bleiben bei Windows")
-            : null;
+          : keys === "later"
+            ? t("Windows behält diese Tasten bis zur nächsten Anmeldung, dann gehen sie an die Leiste")
+            : keys === "failed"
+              ? t("Crest konnte diese Tasten nicht übernehmen, sie bleiben bei Windows")
+              : null;
   return (
     <Group id="settings-taskbar">
       <Row
@@ -110,6 +112,15 @@ export function TaskbarGeneral() {
       >
         <Switch label={t("Automatisch ausblenden")} checked={autoHide} onChange={(on) => setTaskbar({ autoHide: on })} />
       </Row>
+      {autoHide && allScreens && (
+        <Row
+          icon="desktop_windows"
+          label={t("Nur auf dem Bildschirm, auf dem du arbeitest")}
+          hint={t("Die Leiste gleitet nur auf dem Bildschirm der App im Vordergrund weg. Auf den anderen Bildschirmen bleibt sie, außer über einer App im Vollbild")}
+        >
+          <Switch label={t("Nur auf dem Bildschirm, auf dem du arbeitest")} checked={activeScreenOnly} onChange={(on) => setTaskbar({ activeScreenOnly: on })} />
+        </Row>
+      )}
       <Row
         icon="keyboard"
         label={t("Windows-Tasten auf der Leiste")}
@@ -150,6 +161,9 @@ export function TaskbarGeneral() {
       </Row>
       <Row icon="volume_up" label={<span className="whitespace-normal">{t("Mausrad ändert die Lautstärke")}</span>} hint={t("Über einer App ihre eigene, sonst die von Windows. Über Status immer")}>
         <Switch label={t("Mausrad ändert die Lautstärke")} checked={wheelVolume} onChange={(on) => setTaskbar({ wheelVolume: on })} />
+      </Row>
+      <Row icon="battery_full" label={t("Akkustand in Prozent")} hint={t("Neben dem Akku in Status und in der Version Klassisch des Akku-Widgets")}>
+        <Switch label={t("Akkustand in Prozent")} checked={batteryPercent} onChange={(on) => setTaskbar({ batteryPercent: on })} />
       </Row>
       <Row icon="mouse" label={<span className="whitespace-normal">{t("Doppelklick auf eine freie Stelle")}</span>}>
         <Select
@@ -386,14 +400,16 @@ export function TaskbarApps() {
  * Colours, theme and the glass's sliders are the ones of Notch → Themes.
  */
 export function TaskbarLook() {
-  const { shape, height, iconSize, widgetSize, surface, transparency, glass, glassLook, autoHide, position, marks, startIcon } = settings.use().taskbar;
+  const { shape, height, iconSize, widgetSize, surface, transparency, glass, glassLook, autoHide, position, marks, startIcon, keepClear } = settings.use().taskbar;
+  // The bar keeps a strip of the work area: docked, or another shape with Keep room for the bar (#108).
+  const reserving = shape === "docked" || keepClear;
   // Brand names stay as they are, as the Style row's button writes them.
   const startLabel: Record<StartIcon, string> = { windows: "Windows", crest: "Crest", dots: t("Punkte"), rocket: t("Rakete"), sparkle: t("Funkeln"), star: t("Stern") };
   const fps = settings.use().themes.glassFps;
   const theme = activeTheme.use();
   const appDesign = design.use();
   // The glass's switch only where the live glass can run (src/notch/glass/live.ts), as in Notch → Themes.
-  const support = liveSupport.use(), live = !isMac && support?.supported === true;
+  const support = liveSupport.use(), live = !noWinApis && support?.supported === true;
   const plus = barLook({ glass, glassLook }, live) === "plus";
   // A name in Latin letters, isolated left to right, so in Arabic its plus stays after it.
   const name = "\u2066" + t("Liquid Glass +") + "\u2069";
@@ -433,6 +449,11 @@ export function TaskbarLook() {
           options={(Object.keys(SHAPE_LABEL) as BarShape[]).map((s) => ({ value: s, label: t(SHAPE_LABEL[s]) }))}
         />
       </Row>
+      {shape !== "docked" && (
+        <Row icon="dock_to_bottom" label={t("Platz für die Leiste freihalten")} hint={t("Maximierte Fenster enden über der Leiste und ihrem Abstand, wie bei Angedockt. Nicht mit automatischem Ausblenden")}>
+          <Switch label={t("Platz für die Leiste freihalten")} checked={keepClear} onChange={(on) => setTaskbar({ keepClear: on })} />
+        </Row>
+      )}
       <Row icon="fiber_manual_record" label={t("Markierung offener Apps")}>
         <Segmented<MarkStyle>
           id="taskbar-marks"
@@ -459,7 +480,7 @@ export function TaskbarLook() {
         </div>
       </div>
       {/* A reserving bar's height moves its strip and resizes maximized windows: written once, on release. */}
-      <PxRow icon="height" label={t("Höhe")} value={height} min={HEIGHT[0]} max={HEIGHT[1]} live={!(shape === "docked" && !autoHide)} onChange={(height) => setTaskbar({ height })} />
+      <PxRow icon="height" label={t("Höhe")} value={height} min={HEIGHT[0]} max={HEIGHT[1]} live={!(reserving && !autoHide)} onChange={(height) => setTaskbar({ height })} />
       {/* The size the bar draws: a lower bar keeps the saved one and a taller bar gives it back (fitIcon). */}
       <PxRow icon="aspect_ratio" label={t("Symbolgröße")} value={fitIcon(height, iconSize)} min={ICON[0]} max={fitIcon(height, ICON[1])} onChange={(iconSize) => setTaskbar({ iconSize })} />
       {/* Against the icons' size: at 100 % the widgets follow the icons as before (widgets.ts widgetScale). */}
@@ -495,6 +516,7 @@ export function TaskbarLook() {
               {t("Zeigt live, was hinter der Taskleiste liegt, bis zu {n}-mal pro Sekunde. Solange das an ist, fehlt die Taskleiste in Screenshots, Aufnahmen und Bildschirmfreigaben.", { n: fps })}
               {plus && <span className="mt-1 block">{t("Mit {name} ist der Inhalt der Taskleiste immer weiß, und der Hintergrund gilt nicht", { name })}</span>}
               {plus && <span className="mt-1 block">{t("Mit {name} ist auch die Werkzeugleiste der offenen Notch live aus Glas, wenn Glas der Notch an ist; solange die Notch dann offen ist, fehlt sie in Screenshots, Aufnahmen und Bildschirmfreigaben", { name })}</span>}
+              <span className="mt-1 block">{t("NVIDIA Instant Replay schaltet sich aus, sobald Crest sich aus Aufnahmen heraushält, und bleibt aus, bis du es in der NVIDIA-App wieder einschaltest")}</span>
               <span className="mt-1 flex items-start gap-1 text-caution">
                 <WarningCircle aria-hidden size={12} weight="fill" className="mt-px shrink-0" />
                 {t("Braucht mehr Akku: Windows hat bei jeder Änderung auf dem Bildschirm mehr Arbeit")}

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-import { AnimatePresence, animate, frame, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue, type Transition } from "motion/react";
+import { AnimatePresence, animate, frame, motion, useMotionValue, useReducedMotion, useTransform, type AnimationPlaybackControls, type MotionValue, type Transition } from "motion/react";
 import { GearSix, PushPin } from "../ui/iconset";
-import { content, springs } from "../design/motion";
+import { content, fade as nameFade, springs } from "../design/motion";
 import { livePosition, useNowPlaying } from "../platform/media";
-import { isMac, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
+import { isLinux, isMac, noWinApis, isNative, keyboardFocus, onNativeBlur, onNativeHover, onNativeHoverAt, onShortcut, onTrayOpen, setHitRect, setMemoryLow, setPassthrough } from "../platform/native";
 import { PrivacyDots, usePrivacyDots } from "../features/privacy/PrivacyDots";
 import { privacy, usePresenting } from "../features/privacy/store";
 import { fullscreen, useGamingLive } from "../features/system/gaming";
@@ -20,16 +20,16 @@ import { powerState, statusAlert, chargerEvent } from "../features/status/store"
 import { BlackHoleCharger } from "./BlackHoleCharger";
 import { effectiveIdleStyle, screen } from "../features/window/store";
 import { ResizeHandles, stepToolSize, useResizing, useToolSize, wheelTaken } from "../features/window/panel";
-import { cycle } from "../features/window/model";
+import { cycle, startTool } from "../features/window/model";
 import { display, windowShell } from "../platform/services";
-import { DOCK_HEIGHT, HEADER_HEIGHT, closedGeometry, columnGeometry, lineGeometry, openGeometry, openWidth, peekGeometry, peekHudGeometry, type NotchGeometry, type PresentationState } from "./geometry";
+import { DOCK_HEIGHT, HEADER_HEIGHT, closedGeometry, columnGeometry, lineGeometry, NAME, dockWidth, nameRoom, openGeometry, revealScroll, openWidth, peekGeometry, peekHudGeometry, type NotchGeometry, type PresentationState } from "./geometry";
 import { HoverPeek } from "./HoverPeek";
 import { SatelliteBubble, type ActiveActivity } from "./SatelliteBubble";
 import { downloads } from "../features/downloads/store";
 import { across, frameCss, pointerIn, windowLine, type Edge } from "./edge";
 import { columnRoom, columnSurface } from "./column";
 import { capsuleY, hasBridge, lineCapsuleY, panelTop, surfaceOf, windowYFor } from "./capsule";
-import { contentScale, sideLength } from "./collapsed";
+import { contentScale, lineFill, lineProgressFill, sideLength } from "./collapsed";
 import { monitor, monitorMetrics, monitors, notchBusy, sharedSpan } from "./monitor";
 import { useMirror } from "./mirror";
 import { ROW, rowRoom, surfaceWidth } from "./row/layout";
@@ -48,7 +48,7 @@ import { CLOSE_SETTLE_MS, HUD_LIVE_LINGER_MS, SNAPSHOT_STALE_MS, dockNeed, dropL
 import { contrastMore, dropSnapshot, glassBroken, reducedTransparency, requestSnapshot, snapshot } from "./glass/snapshot";
 import { dropLive, liveForDock, liveForHud, liveFrame, liveSession, liveSupport, restartLive, wantLive } from "./glass/live";
 import { ClosedResize, ClosedResizeBar, closedEdit, closedLive } from "./ClosedResize";
-import { appDrop, drop, takeDropped } from "../platform/drop";
+import { appDrop, drop, filesDrop, takeDropped } from "../platform/drop";
 import { hoverDelayMs, settings, updateSettings } from "../settings/store";
 import { toolOff } from "../settings/tools";
 import { createStore } from "../lib/store";
@@ -60,6 +60,7 @@ import { DropTrash, useTrashArmed } from "../features/taskbar/window/DropTrash";
 import { useUnseen } from "../lib/changelog";
 import { nav, navigate, openOn, takeOpenTarget } from "./nav";
 import { navRoute } from "./navRoute";
+import { stepTool, toolArrow } from "./toolKeys";
 import { windowKind } from "../lib/windowKind";
 import { update } from "../lib/update";
 import { findOnScreenTab, findTab, pageTabs, settingsTab, setupTab, tabs, type NotchTab } from "./tabs";
@@ -275,10 +276,11 @@ export function Notch() {
       if (target) navigate(target);
       // A fresh install opens on the setup until it is finished or skipped.
       else if (!settings.get().setup.done) navigate(setupTab.id);
-      else if (settings.get().display.defaultTab && visible.some((t) => t.id === settings.get().display.defaultTab)) {
-        navigate(settings.get().display.defaultTab);
+      else {
+        // The live activity's tool, the tool open last or the one chosen (Settings, Window: Opens on, #87).
+        const start = startTool(settings.get().behavior.openOn, live.id ?? null, visible.map((t) => t.id), resumed);
+        if (start) navigate(start);
       }
-      else if (!resumed && live.id && visible.some((t) => t.id === live.id)) navigate(live.id);
       trayTab.current = null;
     }
     if (status !== "open" && prevStatus.current === "open") closedAt.current = Date.now();
@@ -296,9 +298,10 @@ export function Notch() {
   const extraH = !overridden && extra?.tabId === tab.id ? extra.h : 0;
   const maxH = limits(tab.size, monitorMetrics().height).maxH;
   const own = overridden ? { w: override.w, h: Math.min(override.h, maxH) } : extraH ? { w: toolSize.w, h: Math.min(toolSize.h + extraH, maxH) } : toolSize;
-  // Never narrower than the tool bar at full size, where the monitor holds it (#82).
+  // Never narrower than the tool bar at full size, where the monitor holds it (#82), with the selected tool's name where it fits.
   const isCustomSize = Boolean(settings.get().behavior.sizes[tab.id]);
-  const rawSize = { w: isCustomSize ? own.w : openWidth(own.w, visible.length, monitorMetrics().width), h: own.h };
+  const nameW = behavior.toolNames ? nameRoom([...visible, settingsTab].map((tool) => textWidth(t(tool.label)))) : 0;
+  const rawSize = { w: isCustomSize ? own.w : openWidth(own.w, visible.length, monitorMetrics().width, nameW), h: own.h };
   // The idle line never passes through the small notch: line → slightly bigger line on
   // hover → open, and straight back to the line on close.
   const lineIdle = idleLine && !alert;
@@ -325,7 +328,7 @@ export function Notch() {
   const broken = glassBroken.use();
   const shot = snapshot.use();
   // Switched off with a copy on screen, the layer stays until the copy goes: its full veil covers the copy while --shape comes back.
-  const armed = (themes.glass || shot.ready) && !isMac && !broken;
+  const armed = (themes.glass || shot.ready) && !noWinApis && !broken;
   // Each store hook runs on every render, as for `urgent` above.
   const presentingMode = usePresenting();
   const sharing = privacy.use().screen;
@@ -341,7 +344,7 @@ export function Notch() {
     saver: powerState.use()?.saver === true, fullscreen: fullscreen.use() || gaming, hidden: hiddenForFullscreen || windowHidden || focus,
     presenting, cover: backdrop && !darkTheme, dragging: drag.dragging, editing,
   };
-  const allowed = glassAllowed({ on: themes.glass, windows: !isMac, fits: glassFits, webgl: !broken, ...blocks });
+  const allowed = glassAllowed({ on: themes.glass, windows: !noWinApis, fits: glassFits, webgl: !broken, ...blocks });
   // A status alert fills the closed shape (NoticeLayer.tsx, `exact`). With Glass and its "Status alerts" switch on it is clear glass over the live copy,
   // which runs for it also with "Also the closed notch and capsule" off, and HUD_LIVE_LINGER_MS longer, so a run of keys keeps one session. With that
   // switch off it takes the closed notch's colour, also where the closed notch is glass.
@@ -362,7 +365,7 @@ export function Notch() {
   // it into); not while the session is locked, away on a remote client or asleep either.
   const support = liveSupport.use(), session = liveSession.use();
   const liveAllowed =
-    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, windows: !isMac, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
+    glassAllowed({ on: themes.glass && (themes.glassLive || (hudGlass && (hud || hudLive))) && support?.supported === true, windows: !noWinApis, fits: edge === "top" && (!idleLine || hud), webgl: !broken, ...blocks }) &&
     !session.locked && !session.remote && !session.asleep;
   // The open panel draws over the copy taken as it opens (snapshot.ts) and keeps it as it closes, under the closed colour coming back;
   // the closed shapes and the peek draw over the live copy (live.ts). Whether a panel is closing is state set during render, React's way
@@ -394,7 +397,7 @@ export function Notch() {
   const dockLive = plusDock && behavior.toolBarFill && glass === "shown" && status === "open" && !backdrop && !session.locked && !session.remote && !session.asleep;
   // The tool bar under the header or at the bottom of the open panel (#76): the same element either way, so it is built once.
   const dockTop = behavior.toolBar === "top";
-  const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} plus={plusDock} />;
+  const dock = <Dock tabs={visible} activeId={tab.id} liquid={glass === "shown"} fades={glass !== "off"} top={dockTop} plus={plusDock} name={nameW} />;
   const reduced = useReducedMotion();
   // The closed row over the closed glass (themes.ts closedGlassInk); its colours change with --shape's fade while the switch is on,
   // where the live glass can run: elsewhere (a Mac with a Windows backup restored) the row keeps global.css's fade of the accent.
@@ -797,20 +800,28 @@ export function Notch() {
     };
   }, [status]);
 
-  // 1–9 switches tools while open and not typing.
+  // 1 to 9 switch tools while open and not typing; Left/Right step through them, Alt+Left/Right even while typing (toolKeys.ts).
   useEffect(() => {
     if (status !== "open") return;
     const onKey = (e: KeyboardEvent) => {
+      const step = toolArrow(e, isTextField(e.target), isMac, document.documentElement.dir === "rtl");
+      if (step) {
+        // Alt+Left would otherwise be WebView2's "back".
+        e.preventDefault();
+        const to = stepTool(visible.map((t) => t.id), tab.id, step);
+        if (to) navigate(to);
+        return;
+      }
       if (isTextField(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
-      const tab = visible[Number(e.key) - 1];
-      if (!tab) return;
+      const nth = visible[Number(e.key) - 1];
+      if (!nth) return;
       // Else the digit lands in the field the new tool focuses.
       e.preventDefault();
-      navigate(tab.id);
+      navigate(nth.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [status, visible]);
+  }, [status, visible, tab]);
 
   // Off the top edge everything below is drawn in the edge's frame (edge.ts): as long as the window along the edge, mapped onto it.
   const frame = frameCss(edge, isNative ? windowLine(edge) : viewLine(drag.dock));
@@ -892,6 +903,7 @@ export function Notch() {
           elevated={status === "open"}
           edge={edge}
           thin={lineShape}
+          fill={lineShape ? lineFill(displaySettings.lineColor) : undefined}
           glass={glass}
           look={closedLook ? "closed" : "panel"}
           top={topValue}
@@ -1071,7 +1083,8 @@ const FILL_FADE = "transition-colors duration-300 ease-out motion-reduce:transit
 
 /** The song's progress along the idle line, as thick as the line: moved once a second with a 1 s linear transition, only while playing. `along`: the upright axis the edge runs on. */
 function LineProgress({ along }: { along: "x" | "y" }) {
-  const on = settings.use().closed.lineProgress;
+  const s = settings.use();
+  const on = s.closed.lineProgress;
   const np = useNowPlaying();
   const playing = on && !!np?.isPlaying && np.duration > 0;
   useSecondTick(playing);
@@ -1080,8 +1093,8 @@ function LineProgress({ along }: { along: "x" | "y" }) {
   return (
     <span
       aria-hidden
-      className={`absolute inset-0 bg-accent ${along === "x" ? "origin-left" : "origin-top"}`}
-      style={{ transform: along === "x" ? `scaleX(${f})` : `scaleY(${f})`, transition: "transform 1s linear" }}
+      className={`absolute inset-0 ${along === "x" ? "origin-left" : "origin-top"}`}
+      style={{ background: lineProgressFill(s.display.lineColor), transform: along === "x" ? `scaleX(${f})` : `scaleY(${f})`, transition: "transform 1s linear" }}
     />
   );
 }
@@ -1128,9 +1141,10 @@ function Header({ title }: { title: string }) {
  * there is no capsule, of glass or fill: the icons keep the panel's ink, and the plain drop shows only under the pointer or the keyboard's focus.
  * `fades`: the glass is on, so the fills fade with it; without it they follow the theme's crossfade, as before the glass. `plus`: the
  * taskbar's Liquid Glass + (Notch plusDock): a pill, and over the glass the closed notch's ink as on the bar, with the plain drop.
+ * `name`: the room the bar keeps for the current tool's name, its longest name's (geometry.ts nameRoom), 0 with names off.
  */
-function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; activeId: string; liquid: boolean; fades: boolean; top: boolean; plus: boolean }) {
-  const fill = settings.use().behavior.toolBarFill;
+function Dock({ tabs, activeId, liquid, fades, top, plus, name }: { tabs: NotchTab[]; activeId: string; liquid: boolean; fades: boolean; top: boolean; plus: boolean; name: number }) {
+  const { toolBarFill: fill, toolNames } = settings.use().behavior;
   // The shader draws the capsule and its drop only with the background on (GlassLayer.tsx uBar); under Liquid Glass + the capsule alone.
   const glassBar = liquid && fill;
   const inSettings = activeId === settingsTab.id;
@@ -1149,7 +1163,8 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
   const more = useScrollEdges(strip);
   const fade = more.start || more.end ? `linear-gradient(90deg, ${more.start ? "transparent, #000 20px" : "#000"}, ${more.end ? "#000 calc(100% - 20px), transparent" : "#000"})` : undefined;
   const capsule = useRef<HTMLDivElement>(null);
-  const { pointed, handlers, settle } = useBarDrop(capsule, strip, activeId, tabs.map((tab) => tab.id).join());
+  const toolIds = tabs.map((tab) => tab.id).join();
+  const { pointed, handlers, settle } = useBarDrop(capsule, strip, activeId, toolIds);
   const root = useRef<HTMLDivElement>(null);
   // The tool dragged, only its id: the pointer's moves would draw the whole bar again (DockDrop follows them).
   const dragged = useSyncExternalStore(toolDrag.subscribe, () => toolDrag.get()?.id ?? null);
@@ -1187,6 +1202,22 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
   // Under the drop the pointed icon grows as much as the lens shows; without the glass, where its sliders do not show, as at their
   // default; under Liquid Glass + the drop is the plain one.
   const mag = reduced ? 1 : dropLens(glassBar && !plus ? refraction : 100)[1];
+  // After useBarDrop's effects, which measure the buttons where they land.
+  useNameSlide(capsule, strip, `${activeId} ${toolIds} ${name}`, toolNames && !reduced);
+  // With the names the current tool is brought into view with a smooth scroll (DockButton's scrollIntoView is instant, and a promise in
+  // Chromium 156): measured where it lands, out from under the faded edge.
+  useLayoutEffect(() => {
+    const list = strip.current, b = list?.querySelector<HTMLElement>(`[data-tool="${CSS.escape(activeId)}"]`);
+    if (!toolNames || !list || !b) return;
+    const z = viewZoom(), s = list.getBoundingClientRect(), r = b.getBoundingClientRect();
+    const at = (r.left - s.left) / z + list.scrollLeft - (parseFloat(b.style.translate) || 0);
+    const to = revealScroll(at, r.width / z, list.scrollLeft, list.clientWidth, 20);
+    if (to !== list.scrollLeft) list.scrollTo({ left: to, behavior: reduced ? "auto" : "smooth" });
+  }, [strip, activeId, toolIds, toolNames, reduced]);
+  const grow = toolNames && !reduced;
+  // With the names the capsule is as wide as the bar with the longest name, whichever tool shows, so it never jumps; its row is
+  // centred in it, and a strip too long for it scrolls (its px-3 is the panel's, not the capsule's).
+  const named = toolNames ? { width: dockWidth(tabs.length) - 24 + NAME.gap + name } : undefined;
   return (
     <div ref={root} className="relative flex shrink-0 items-start justify-center px-3 pt-1" data-dock style={{ height: DOCK_HEIGHT }}>
       <div
@@ -1195,9 +1226,9 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
         // Over the glass the icons, the mark and the dot take the one ink that reads best over the bar's clear veil (themes.ts glassInk);
         // over Liquid Glass + the closed notch's, as on the taskbar (BarGlass.tsx), its hues and link flattened to its label (plusInk).
         // Where the glass does not show, the theme's: an opaque light panel cannot take white.
-        style={glassBar && plus ? plusInk(darkInk(), hues) : glassBar ? barInk(theme, hues) : undefined}
+        style={glassBar && plus ? { ...plusInk(darkInk(), hues), ...named } : glassBar ? { ...barInk(theme, hues), ...named } : named}
         // Round ends by the look, not by whether the glass shows, as on the taskbar (look.ts barRadius).
-        className={`relative flex h-10 max-w-full items-center ${plus && fill ? "rounded-full" : "rounded-[14px] material:rounded-[20px]"} p-0.5 ${fades ? FILL_FADE : ""} ${fill && !liquid ? "bg-fill-2" : "bg-transparent"}`}
+        className={`relative flex h-10 max-w-full items-center ${plus && fill ? "rounded-full" : "rounded-[14px] material:rounded-[20px]"} p-0.5 ${fades ? FILL_FADE : ""} ${fill && !liquid ? "bg-fill-2" : "bg-transparent"} ${named ? "justify-center" : ""}`}
       >
         {/* The drop without the glass (usePlainDrop), behind the buttons and cut to the capsule; not in the strip, which also cuts upwards.
             Under Material it is the state layer that moves with the pointer, so it matches the current tool's pill when it rests there.
@@ -1233,6 +1264,8 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
                 pointed={pointed === tab.id}
                 liquid={glassBar}
                 lens={pointed === tab.id ? mag : 1}
+                grow={grow}
+                named={toolNames}
                 scale={scale}
                 onPointerEnter={() => setHoveredIdx(idx)}
                 onPointerDown={tabs.length > 1 ? dragFrom(tab.id) : undefined}
@@ -1242,7 +1275,7 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
             );
           })}
         </div>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-separator" />
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-separator" data-slide />
         <DockButton
           id={settingsTab.id}
           label={t(settingsTab.label)}
@@ -1251,6 +1284,8 @@ function Dock({ tabs, activeId, liquid, fades, top, plus }: { tabs: NotchTab[]; 
           pointed={pointed === settingsTab.id}
           liquid={glassBar}
           lens={pointed === settingsTab.id ? mag : 1}
+          grow={grow}
+          named={toolNames}
           badge={badge}
           onClick={() => navigate(settingsTab.id, badge ? "updates" : null)}
         />
@@ -1355,7 +1390,11 @@ function useScrollEdges(ref: RefObject<HTMLDivElement | null>, direction: "x" | 
   return edges;
 }
 
-/** `pointed`: under the drop (glass/bar.ts), so in the label colour, which over the glass is the bar's ink; `lens`: the icon's scale under it. */
+/**
+ * `pointed`: under the drop (glass/bar.ts), so in the label colour, which over the glass is the bar's ink; `lens`: the icon's scale under it.
+ * `grow`: the current tool's icon grows to ICON_GROW; `named` (behavior.toolNames): the current tool shows its name beside the icon, as
+ * wide as it is up to NAME.max, and no button narrows, as the strip scrolls instead.
+ */
 function DockButton(props: {
   id?: string;
   label: string;
@@ -1365,6 +1404,8 @@ function DockButton(props: {
   pointed?: boolean;
   liquid?: boolean;
   lens?: number;
+  grow?: boolean;
+  named?: boolean;
   onClick: () => void;
   badge?: boolean;
   scale?: number;
@@ -1375,12 +1416,16 @@ function DockButton(props: {
 }) {
   const I = props.icon;
   const color = useHue(props.hue);
+  const reduced = useReducedMotion() === true;
+  // With the names no button narrows, and the current one is as wide as its icon and name (w-[42px] is the bar without names).
+  const name = props.named && props.active;
+  const wide = props.named ? { flexShrink: 0, ...(name && { width: "auto", paddingInline: 12 }) } : null;
   const ref = useRef<HTMLButtonElement>(null);
   // A key shortcut can pick a tool scrolled out of the dock's view. Before the Dock's own layout effects, so the drop measures
   // the strip already scrolled.
   useLayoutEffect(() => {
-    if (props.active) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [props.active]);
+    if (props.active && !props.named) ref.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [props.active, props.named]);
   return (
     <button
       ref={ref}
@@ -1399,7 +1444,7 @@ function DockButton(props: {
       } ${props.onPointerDown ? "touch-pan-x" : ""} ${props.dimmed ? "opacity-40" : ""}`}
       onPointerEnter={props.onPointerEnter}
       style={{
-        ...(color ? { color } : {}),
+        ...(color || wide ? { color, ...wide } : {}),
         transform: props.scale && props.scale !== 1.0 ? `scale(${props.scale})` : undefined,
         transformOrigin: "bottom center",
       }}
@@ -1417,7 +1462,12 @@ function DockButton(props: {
           />
         </motion.span>
       )}
-      <motion.span className="relative flex" initial={false} animate={{ transform: `scale(${props.lens ?? 1})` }} transition={springs.peek}>
+      <motion.span
+        className="relative flex"
+        initial={false}
+        animate={{ transform: `scale(${Math.max(props.lens ?? 1, props.active && props.grow ? ICON_GROW : 1)})` }}
+        transition={springs.peek}
+      >
         <I size={18} weight={props.active ? "fill" : "bold"} />
         {/* Badge dot (e.g. update available) at the icon's top right; in here it grows with the icon under the drop. Over the glass
             it is the gear's colour (the bar's one ink), so its ring stays, thinned, to keep it off the gear. */}
@@ -1433,8 +1483,92 @@ function DockButton(props: {
           )}
         </AnimatePresence>
       </motion.span>
+      {/* The name fades in beside the icon; the one left fades out where it was (popLayout), over the bar sliding on (useNameSlide).
+          The button's aria-label already says it. */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {name ? (
+          <motion.span
+            key="name"
+            aria-hidden
+            className="relative min-w-0 truncate pl-1.5 text-footnote font-semibold"
+            style={{ maxWidth: NAME.gap + NAME.max }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={reduced ? { duration: 0 } : nameFade}
+          >
+            {props.label}
+          </motion.span>
+        ) : null}
+      </AnimatePresence>
     </button>
   );
+}
+
+/** The current tool's icon with its name beside it (behavior.toolNames), as much as the drop's lens lifts one at its default. */
+const ICON_GROW = 1.15;
+
+let measure: { ctx: CanvasRenderingContext2D | null; font: string; widths: Map<string, number> } | null = null;
+/** How wide `text` draws as the tool bar's name (DockButton's text-footnote font-semibold, in the page's font), in CSS px; 0 where it cannot tell. */
+function textWidth(text: string): number {
+  const font = `600 12px ${getComputedStyle(document.body).fontFamily}`;
+  if (measure?.font !== font) measure = { ctx: document.createElement("canvas").getContext("2d"), font, widths: new Map() };
+  let w = measure.widths.get(text);
+  if (w === undefined && measure.ctx) {
+    measure.ctx.font = font;
+    measure.widths.set(text, (w = measure.ctx.measureText(text).width));
+  }
+  return w ?? 0;
+}
+
+/**
+ * With the current tool's name on (`on`), the tool bar's buttons and its separator slide on the x axis from where they showed to where
+ * the name moved them, as a CSS translate, which bar.ts takes off its measure. Only the two buttons whose name came and went change
+ * width, at once, so the capsule keeps its own; the bar's height never slides, as the panel's spring moves it. `key` changes with the
+ * current tool and the tools on the bar; places are read from the capsule's edge and across the strip's scroll, so neither slides.
+ */
+function useNameSlide(capsule: RefObject<HTMLDivElement | null>, strip: RefObject<HTMLDivElement | null>, key: string, on: boolean) {
+  const places = useRef(new Map<HTMLElement, number>());
+  const runs = useRef(new Map<HTMLElement, AnimationPlaybackControls>());
+  // Switched off mid-slide, or the bar gone, no button stays aside.
+  const stop = useRef(() => {
+    runs.current.forEach((run, el) => {
+      run.stop();
+      el.style.translate = "";
+    });
+    runs.current.clear();
+  });
+  useEffect(() => stop.current, []);
+  useLayoutEffect(() => {
+    const cap = capsule.current, list = strip.current;
+    if (!on) stop.current();
+    if (!cap) return;
+    const was = places.current, z = viewZoom(), left = cap.getBoundingClientRect().left;
+    places.current = new Map();
+    cap.querySelectorAll<HTMLElement>("[data-tool], [data-slide]").forEach((el) => {
+      const shown = parseFloat(el.style.translate) || 0;
+      // The centre, which a press's scale (.pressable) leaves in place.
+      const r = el.getBoundingClientRect();
+      const at = (r.left + r.width / 2 - left) / z - shown + (list?.contains(el) ? list.scrollLeft : 0);
+      places.current.set(el, at);
+      const from = was.get(el);
+      if (!on || from === undefined || Math.abs(from - at) < 0.5) return;
+      runs.current.get(el)?.stop();
+      runs.current.set(
+        el,
+        animate(from + shown - at, 0, {
+          ...springs.snappy,
+          onUpdate: (x) => {
+            el.style.translate = `${x}px`;
+          },
+          onComplete: () => {
+            el.style.translate = "";
+            runs.current.delete(el);
+          },
+        }),
+      );
+    });
+  }, [capsule, strip, key, on]);
 }
 
 /**
@@ -1533,7 +1667,8 @@ function useTransitionFor(status: NotchStatus, shape: NotchGeometry, hud: boolea
 
 /**
  * Quick drop: drag files over the notch and it opens on the Shelf, ahead of a live activity. Over the open Launcher it stays
- * there (`appDrop`), and only the files that are no app reach the Shelf, which opens then.
+ * there (`appDrop`), and only the files that are no app reach the Shelf, which opens then. Over the open Files tool it stays
+ * there too, and the files go to that tool alone (`filesDrop`), with the Shelf on or off.
  * A cancelled drag closes it again if it only opened for that. With the Shelf off nothing takes files:
  * the drag is ignored and a drop forgotten, so it cannot turn up when the Shelf is switched on later.
  */
@@ -1550,7 +1685,9 @@ function useQuickDrop(status: NotchStatus, open: () => void, dismiss: () => void
       const off = drop.subscribe(() => {
         const { dragging, dropped } = drop.get();
         if (dragging || dropped) window.clearTimeout(closing.current);
-        if (!findTab("shelf") || !settings.get().tools.some((t) => t.id === "shelf" && t.enabled)) {
+        // The open Files tool takes the drag itself, Shelf or not (`filesDrop`).
+        const toTool = (appDrop.get() || filesDrop.get() !== null) && statusRef.current === "open";
+        if (!(filesDrop.get() && toTool) && (!findTab("shelf") || !settings.get().tools.some((t) => t.id === "shelf" && t.enabled))) {
           if (dropped) takeDropped();
           return;
         }
@@ -1562,7 +1699,7 @@ function useQuickDrop(status: NotchStatus, open: () => void, dismiss: () => void
             openedByDrag.current = true;
             open();
           }
-          if (nav.get().tabId !== "shelf" && !(appDrop.get() && statusRef.current === "open")) openOn("shelf");
+          if (nav.get().tabId !== "shelf" && !toTool) openOn("shelf");
         } else if (!dragging && holding.current) {
           // Drag over: dropped → stay open, cancelled → close again.
           holding.current = false;
@@ -1619,6 +1756,8 @@ function useNativeBridge(
     let typing = false;
     const onFocusIn = (e: FocusEvent) => {
       if (isTextField(e.target) && !typing) holdOpen((typing = true));
+      // On Linux the notch only takes the keyboard when asked (linux/mod.rs refuse_keyboard), and a text field asks.
+      if (isLinux && isTextField(e.target)) keyboardFocus(true);
     };
     const onFocusOut = (e: FocusEvent) => {
       if (typing && !isTextField(e.relatedTarget)) holdOpen((typing = false));

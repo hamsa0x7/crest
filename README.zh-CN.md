@@ -41,13 +41,13 @@
   <a href="https://crestisland.app/"><img src="https://img.shields.io/badge/%E5%9C%A8%E6%B5%8F%E8%A7%88%E5%99%A8%E4%B8%AD-%E8%AF%95%E7%94%A8-FFC75F?style=for-the-badge&labelColor=0F1015" alt="在浏览器中试用 Cupcake" /></a>
 </p>
 
-https://github.com/user-attachments/assets/f3a34516-0d47-4f0c-a10f-25e95cc2cf64
+https://github.com/user-attachments/assets/173a5d5a-a930-4bba-ab91-0a4b0269fbba
 
 ## 这是什么
 
 Cupcake 是 Windows 或 Mac 屏幕边缘的一个刘海，悬停、点击或按 **Ctrl + Alt + Space** 即可展开，里面放着你每天都要用的工具：大约三十个，每个都可以随意开关。在 Windows 上，Cupcake 还可以代替任务栏，把同样的工具作为小组件放在你的应用旁边。免费、开源，无需账号，也不用付费。
 
-上面的视频用不到两分钟展示了它们，[项目主页上的演示](https://crestisland.app/)让你在安装之前就能在浏览器里试用每一个工具。
+上面的视频用一分钟展示了刘海、任务栏和 Pomelo，[项目主页上的演示](https://crestisland.app/)让你在安装之前就能在浏览器里试用每一个工具。
 
 <p align="center"><img src="docs/media/features/desktop.png" alt="Windows 桌面上的 Crest：刘海展开在硬件页面，显示 CPU、GPU、内存、磁盘、网络、功耗、电池、延迟和占用最多的进程，采用 Material 样式和 Liquid Glass；屏幕底部是 Crest 的任务栏，带有小组件，中间是开始按钮和应用，右边是通知区域和时钟" width="960" /></p>
 
@@ -59,6 +59,28 @@ Cupcake 是 Windows 或 Mac 屏幕边缘的一个刘海，悬停、点击或按 
   <img src="docs/media/features/downloads.png" alt="收起的刘海里正在进行的三个下载，1.2 GB，18.6 MB/s" width="318" />
   <img src="docs/media/features/caps-lock.png" alt="收起的刘海里短暂显示“大写锁定已开启”" width="236" />
 </p>
+
+## 1.4.0 新功能
+
+<p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4：一个文件资源管理器窗口滑到任务栏的 Liquid Glass + 下方；在文件资源管理器里拖动一张照片时 Pomelo 轮盘打开，照片被放到 WEBP 上；刘海里的“文件”工具把四张照片转换为 WebP" width="760" /></p>
+
+- **搜索或打开**：任务栏的搜索框可以找到应用、设置、小组件、文件和快速答案；配合 **Ask**，还能按一句话执行操作（"把音量调到 30"）。
+- **Pomelo 来到 Crest**：**文件**工具可以转换和编辑图片、PDF、音频和视频，**Pomelo 轮盘**可以处理在文件资源管理器中拖动的文件。两者都由 Pomelo 的引擎完成，这是一个独立的程序，只有在你要求时 Crest 才会下载。仅限 Windows。
+- **翻译**：新工具，用歌词的离线模型在这台电脑上翻译。
+- **股票和你的投资组合**可以显示在加密货币小组件里；电池、Wi-Fi 和音量的样式和 iPhone、Mac 一样；每种形状都可以**为任务栏留出空间**；自动隐藏可以只作用于你正在使用的屏幕。
+- **位于其他窗口之后**让刘海待在所有窗口下面，概览新增**休眠**。
+
+[1.4.0 版本](https://github.com/andrealo20/crest/releases/tag/v1.4.0)页面提供下载和完整的发布说明（英文），并列出每项修复和改动对应的 issue。
+
+## 1.3.3 新功能
+
+- **从复制的图片中读取文字和二维码**：在剪贴板里点**复制文字**，链接会在浏览器中打开。全部在这台电脑上完成。
+- **一个金额换算成多种货币**：换算里最多同时显示八种。
+- **用方向键切换工具**：刘海打开时按左右方向键；在文本框里用 Alt + 方向键（Mac 上用 Cmd + Option）。
+- **打开时显示**：刘海打开时显示当前活动、上次打开的工具，或每次都是同一个工具。启动器新增图标大小和显示名称开关。
+- **任务栏**：清空回收站只在 Crest 自己的面板里确认一次，搜索按钮放在开始旁边，输入语言也会为中文、日文和韩文显示，Windows 自己的状态图标不再出现在通知区域。
+
+[1.3.3 版本](https://github.com/andrealo20/crest/releases/tag/v1.3.3)页面提供下载和完整的发布说明（英文），并列出每项修复和改动对应的 issue。
 
 ## 1.3.2 新功能
 
@@ -192,6 +214,7 @@ Cupcake 是 Windows 或 Mac 屏幕边缘的一个刘海，悬停、点击或按 
 - **安装程序：** 从[最新版本](https://github.com/hamsa0x7/cupcake/releases/latest)下载 `Cupcake_x.y.z_x64-setup.exe`（Windows on ARM 电脑请下载 `Cupcake_x.y.z_arm64-setup.exe`）并运行。它只为当前用户安装。安装程序暂未进行代码签名，首次运行时 SmartScreen 可能会提示：点击 **更多信息 → 仍要运行**。
 - **便携版：** 把 `Cupcake-x.y.z-Portable-x64.zip`（或 `-Portable-arm64.zip`）解压到任意可写的位置，运行 `Cupcake.exe`。不会安装任何东西。
 - **Mac（预览版）：** Apple 芯片请下载 `Cupcake_x.y.z_aarch64.dmg`，Intel 请下载 `Cupcake_x.y.z_x64.dmg`，然后把 Cupcake 拖到“应用程序”文件夹。应用暂未经过公证，首次打开时 macOS 会拒绝运行：请打开 **系统设置 → 隐私与安全性 → 仍要打开**。文件架、硬件、Discord、保险库、终端、启动器、通知、截取、录音机、摄像头、插件和任务栏目前只支持 Windows，在 Mac 上不会显示；概览里的专注、保持唤醒和音量磁贴、FPS、录制指示点，以及“跟随鼠标指针”和“所有显示器”两种显示器模式也不会出现。“在屏幕上查找”在 Mac 上没有快捷键。
+- **Linux（实验性）：** 暂无可下载的版本，请按照 [CONTRIBUTING.md](CONTRIBUTING.md#linux) 从源码构建。移植版本由社区维护，已在 Wayland 上的 GNOME（通过 XWayland）中试用过。它不会检查更新，上面列出的 Mac 上没有的仅限 Windows 的工具，在 Linux 上同样没有。
 
 每个版本都附带 `SHA256SUMS` 文件，列出每个下载文件的 SHA-256，可以用 `sha256sum -c SHA256SUMS --ignore-missing` 或 `Get-FileHash` 校验。
 

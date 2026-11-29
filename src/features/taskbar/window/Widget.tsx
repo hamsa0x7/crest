@@ -26,7 +26,7 @@ import type { WallNow } from "../../../platform/services";
 import { timer } from "../../timer/store";
 import { t } from "../../../i18n";
 import { EMPTY_FEED, barFeed, noticeCount, type BarFeed } from "../barStores";
-import { onWeather, widgetKey, type FaceKey } from "../faceKeys";
+import { badgeStart, onWeather, widgetKey, type FaceKey } from "../faceKeys";
 import { countBadge, variantOf, type TaskbarSettings } from "../model";
 import { SAMPLE_TIMER } from "../sampleFeed";
 import { statusPill } from "../statusModel";
@@ -36,7 +36,7 @@ import { barDisks } from "../disks";
 import { DiskFace, disksWidth } from "./DiskFaces";
 import { ANALOG, BarAnalog, BarClock, BarZones, barClockWidth, zonesWidth } from "./BarClock";
 import { dayPart, useDay, type DayOwn } from "./DayFaces";
-import { Item, type ItemProps } from "./Item";
+import { Item, useHovered, type ItemProps } from "./Item";
 import { ReadingBars, ReadingLine, barsWidth, lineWidth } from "./ReadingFaces";
 import { marketPart } from "./MarketFaces";
 import { micPart, trackPart, useTrack } from "./MediaFaces";
@@ -63,6 +63,10 @@ export interface WidgetContext {
   timerRunning: boolean;
   timerDuration: number;
   variants: TaskbarSettings["variants"];
+  /** The battery's percentage beside the Classic battery (TaskbarSettings `batteryPercent`); absent counts as on. */
+  batteryPercent?: boolean;
+  /** What the crypto widget's line and change span (TaskbarSettings `marketRange`); absent counts as today. */
+  marketRange?: TaskbarSettings["marketRange"];
   /** The Clocks tool's zones the engine knows, in its order (normalizeZones). */
   zones: readonly string[];
   /** The song the bar's window follows itself, read by the song title's versions only. */
@@ -291,7 +295,7 @@ function useSlices(keys: (keyof BarFeed)[]): BarFeed {
  */
 export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointerDown }: {
   id: PartId;
-  item: Pick<ItemProps, "name" | "label" | "failed" | "lifted" | "size" | "markAt" | "plus" | "tile" | "expanded" | "kind" | "onEnter" | "onLeave">;
+  item: Pick<ItemProps, "name" | "label" | "failed" | "hover" | "hoverLabel" | "size" | "markAt" | "plus" | "tile" | "expanded" | "kind" | "onEnter" | "onLeave">;
   paused: boolean;
   /** `key`: the key on the face the click landed on (faceKeys.ts widgetKey), null for none; `slot`: the app under the pointer on Unread's version with each app (unread.ts unreadSlot). */
   onClick: (e: MouseEvent<HTMLButtonElement>, key: FaceKey | null, slot: number | null) => void;
@@ -302,6 +306,7 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   const { taskbar, units, music } = settings.use();
   const { endsAt, duration } = timer.use();
   const feed = useSlices(SLICES[id]);
+  const lifted = useHovered(item.hover);
   // Checked here too: the list another window saved arrives as it is, and an unknown zone would throw while drawing.
   const zones = normalizeZones(clocks.use());
   const track = useTrack(id);
@@ -313,13 +318,15 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   const { node, width, drawn, tip, weatherFrom } = widgetBody(id, {
     feed,
     paused,
-    hovered: item.lifted,
+    hovered: lifted,
     clock: taskbar.clock,
     h12: units.clock === "12",
     titleLoop: music.titleLoop,
     timerRunning: endsAt !== null,
     timerDuration: duration,
     variants: taskbar.variants,
+    batteryPercent: taskbar.batteryPercent,
+    marketRange: taskbar.marketRange,
     zones,
     track,
     own,
@@ -331,14 +338,16 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
   // The clock carries the count of the notices its panel lists, as Windows' carries its centre's; only the main bar hears it (barStores feedStores).
   const count = noticeCount.use();
   const badge = id === "clock" ? countBadge(count) : null;
+  // Between the clock and its weather, when it draws one; otherwise over the widget's end, as Windows' clock carries it.
+  const badgeAt = badgeStart(weatherFrom, k, pill?.pad ?? 0);
   const name = badge ? `${item.name}, ${t(count === 1 ? "{n} Mitteilung" : "{n} Mitteilungen", { n: count ?? 0 })}` : item.name;
   // The name shows above the widget under the pointer; a face that shows less than it knows adds the rest to it there.
-  const label = tip && item.label !== null && item.label === item.name ? `${item.label}: ${tip}` : item.label;
+  const hoverLabel = tip && item.hoverLabel ? `${item.hoverLabel}: ${tip}` : item.hoverLabel;
   return (
     <Item
       {...item}
       name={name}
-      label={label}
+      hoverLabel={hoverLabel}
       width={widgetWidth(width, k, pill?.pad ?? null)}
       describedBy={desc}
       onClick={(e) => {
@@ -346,7 +355,7 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
         // None by keyboard or while the icon shows.
         const cell = document.getElementById(desc), r = cell?.getBoundingClientRect();
         const x = r && r.width > 0 && drawn && e.detail > 0 ? ((e.clientX - r.left) * width) / r.width : null;
-        // The notices' count sits over the face's end, the weather's, but it is the clock's: a click on it opens the notices.
+        // The notices' count is the clock's: a click on it opens the notices, wherever it sits.
         if (e.target instanceof Element && e.target.closest("[data-badge]")) return onClick(e, null, null);
         // The face's own direction, not the page's: the bar's zones are left to right in every language.
         const rtl = !!cell && getComputedStyle(cell).direction === "rtl";
@@ -357,7 +366,12 @@ export function WidgetItem({ id, item, paused, onClick, onContextMenu, onPointer
       onPointerDown={onPointerDown}
     >
       {badge && (
-        <span aria-hidden data-badge className="absolute -end-2 -top-1 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-label px-1 text-[10px] font-semibold leading-none text-notch">
+        <span
+          aria-hidden
+          data-badge
+          style={badgeAt === null ? undefined : { insetInlineStart: badgeAt }}
+          className={`absolute ${badgeAt === null ? "-end-2" : ""} -top-1 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-label px-1 text-[10px] font-semibold leading-none text-notch`}
+        >
           {badge}
         </span>
       )}

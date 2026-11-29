@@ -44,6 +44,13 @@ export interface WindowSettings {
   toolBar: "bottom" | "top";
   /** The tool bar's capsule behind the icons: its fill, or its glass over the glass (#76). */
   toolBarFill: boolean;
+  /** The selected tool's icon grows and its name shows beside it in the tool bar. */
+  toolNames: boolean;
+  /** The tool an open without a target lands on: "live" (the live activity's, as before), "last" (the tool open last) or a tool's id (#87). */
+  openOn: string;
+  /** "Behind other windows": the notch rests on the desktop under every window, and comes on top only while opened with the shortcut, the
+   *  tray or the Launcher and not kept open, or while an indicator shows (display.rs `rests_below`). */
+  behind: boolean;
 }
 
 export const MAX_APP_RULES = 32;
@@ -54,7 +61,7 @@ export type RulesPayload = WindowSettings["rules"] & { apps: AppRule[] };
 export const WINDOW_DEFAULTS: WindowSettings = {
   rules: { maximized: "normal", borderless: "normal", exclusive: "normal", background: true },
   apps: [],
-  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "Ctrl+Alt+KeyM" },
+  hotkeys: { open: "Ctrl+Alt+Space", hide: "", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "" },
   toolHotkeys: {},
   sizes: {},
   textSizes: {},
@@ -66,6 +73,9 @@ export const WINDOW_DEFAULTS: WindowSettings = {
   hoverParts: true,
   toolBar: "bottom",
   toolBarFill: true,
+  toolNames: true,
+  openOn: "live",
+  behind: false,
 };
 
 const BEHAVIORS: Behavior[] = ["normal", "line", "hide"];
@@ -146,7 +156,9 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
       hide: normalize("hide", text(h.hide)),
       resize: normalize("resize", text(h.resize)),
       find: typeof h.find === "string" ? normalize("find", h.find) : d.hotkeys.find,
-      mic: typeof h.mic === "string" ? normalize("mic", h.mic) : d.hotkeys.mic,
+      mic: normalize("mic", text(h.mic)),
+      // Unset unless asked for: the offer in the bar's search panel sets Alt+Space, which Windows and PowerToys Run use too.
+      search: normalize("search", text(h.search)),
     },
     toolHotkeys: toolHotkeys(s.toolHotkeys),
     sizes: normalizeSizes(s.sizes),
@@ -159,7 +171,22 @@ export function normalizeWindow(saved: unknown, legacyVisibility?: string): Wind
     hoverParts: bool(s.hoverParts, d.hoverParts),
     toolBar: s.toolBar === "top" ? "top" : "bottom",
     toolBarFill: bool(s.toolBarFill, d.toolBarFill),
+    toolNames: bool(s.toolNames, d.toolNames),
+    openOn: typeof s.openOn === "string" && /^[A-Za-z0-9:_-]{1,64}$/.test(s.openOn) ? s.openOn : d.openOn,
+    behind: bool(s.behind, d.behind),
   };
+}
+
+/**
+ * The tool an open with no target of its own (a tray entry, a clicked part, the part under the pointer) navigates to, or null to
+ * stay on the tool shown last: `choice` is `openOn`, `live` the live activity's tool, `tools` the tool bar's, and `resumed` an open
+ * within a minute of a close, which the live activity leaves where it was. A chosen tool wins every time; one that left the tool
+ * bar counts as "live".
+ */
+export function startTool(choice: string, live: string | null, tools: string[], resumed: boolean): string | null {
+  if (choice === "last") return null;
+  if (choice !== "live" && tools.includes(choice)) return choice;
+  return !resumed && live && tools.includes(live) ? live : null;
 }
 
 /** The tool `step` places away from `current` in the dock, wrapping; null when there is nothing to switch to. */

@@ -1,6 +1,6 @@
 import { createStore, setAside } from "../lib/store";
 import { setAcousticsProvider } from "../lib/sound";
-import { isMac } from "../platform/native";
+import { isLinux, noWinApis } from "../platform/native";
 import { bindSettingsSync } from "../extensions/registry.ts";
 import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
@@ -13,13 +13,13 @@ import { OVERVIEW_PARTS_DEFAULT, normalizeOverviewParts, type OverviewParts } fr
 import { normalizeCards, USAGE_CARDS_DEFAULTS, type UsageCards } from "../features/usage/cards";
 import { THEME_DEFAULTS, legacyIconColors, normalizeThemeSettings, type ThemeSettings } from "../features/themes/themes";
 import type { ColorScheme } from "../features/system/levels";
-import { normalizeFavorites, type Favorite } from "../features/launcher/apps";
+import { normalizeFavorites, normalizeIconSize, type Favorite, type LauncherIconSize } from "../features/launcher/apps";
 import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../features/notices/rules";
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
 import { DOCK_DEFAULTS, dockBesideBar, normalizeDock, type Dock } from "../notch/edge";
 import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
-import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, type ClosedSize } from "../notch/collapsed";
+import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
@@ -72,6 +72,8 @@ export interface Settings {
      * click work as usual.
      */
     idleStyle: "notch" | "capsule" | "line";
+    /** The line's colour wherever it shows (closed, in focus mode, under a window rule): the closed notch's, white or the accent (#87). */
+    lineColor: LineColor;
     /** Distance of the capsule from the top edge of the monitor in CSS px at 100 % (set by dragging or in the settings, 0 to 8000). */
     y: number;
     /** Smooth concave flare ears at the top of the notch joining the screen bezel (notch idle/open only). */
@@ -135,8 +137,8 @@ export interface Settings {
    * `hideFromCapture`: Cupcake's windows stay out of other apps' screen sharing and recordings (src-tauri sharing.rs), off by default.
    */
   presentation: { manual: boolean; auto: boolean; hideFromCapture: boolean };
-  /** Check for a new version once a day, anonymously (installs only on click). */
-  updates: { auto: boolean };
+  /** Check for a new version every 4 hours, anonymously (installs only on click). `count`: the anonymous daily count (src/lib/dailyCount.ts). */
+  updates: { auto: boolean; count: boolean };
   /** Look of the big countdown in the Timer tool and the detached timer window; background sound while a focus timer runs, volume 0 to 1. */
   timer: { look: TimerLook; clockLook: ClockLook; color: LookColor; clockColor: LookColor; focusSound: FocusSound; focusVolume: number };
   /** To-do reminders (sound), dates in plain words in the new-task field, the water reminder and the quote line in Overview. */
@@ -184,7 +186,7 @@ export interface Settings {
    * AI apps once. `hotkeys`: the first six on Alt+1 to Alt+6, opt-in (other apps lose those keys).
    * `hotkeyOffer`: the opt-in under the tiles, until its × hides it for good (the switch stays in Settings).
    */
-  launcher: { favorites: Favorite[] | null; hotkeys: boolean; hotkeyOffer: boolean };
+  launcher: { favorites: Favorite[] | null; hotkeys: boolean; hotkeyOffer: boolean; iconSize: LauncherIconSize; names: boolean };
   /** GitHub activity: the public username. An optional token is stored with the secrets. */
   github: { user: string };
   /** LeetCode activity: the public username. */
@@ -220,12 +222,18 @@ export interface Settings {
     springWhoosh: boolean;
     chimes: boolean;
   };
+  /** Translate tool: the target language ("" = Cupcake's own) and whether the provider set in Ask may translate a pair with no model on this PC. Off by default: the text would leave the PC. */
+  translate: { target: string; provider: boolean };
   /** Cupcake's bar in place of Windows' taskbar (Windows only, off by default): its zones, size, background and pinned apps (src/features/taskbar). */
   taskbar: TaskbarSettings;
   /** Screen Time records which app is in front, per hour, only on this PC and only once turned on (src/features/screentime). */
   screenTime: { on: boolean };
   /** The Wallpapers tool: its source, its folder, the fit and the automatic change (src/features/wallpapers). */
   wallpapers: WallpaperSettings;
+  /** The Files tool (Windows): the folder its results go to, "" for beside the originals (src/features/files). */
+  files: { outDir: string };
+  /** The Pomelo wheel (Windows, not in the Store build): a separate program Cupcake starts while this is on (src/features/pomelo). */
+  pomelo: { wheel: boolean };
   /** Native extensions toggles: independent enablement state per extension ID. */
   extensions: Record<string, boolean>;
 }
@@ -268,7 +276,7 @@ const defaults: Settings = {
   },
   weather: null,
   display: {
-    visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", y: 5, ears: true, earRadius: 13, birthAnimation: true, hoverPeek: true, satelliteBubble: true,
+    visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", lineColor: "notch", y: 5, ears: true, earRadius: 13, birthAnimation: true, hoverPeek: true, satelliteBubble: true,
     rimPreset: "none", rimThickness: 1.0, rimGlow: 0, rimEffect: "none", rimSpeed: 1.0, rimCustomStart: "#60a5fa", rimCustomEnd: "#c084fc",
     frostedGlass: false, glassOpacity: 75, surfaceSheen: true, refractiveHighlight: true,
     chargerAnimation: "cinematic", dockMagnifyDots: true,
@@ -288,7 +296,7 @@ const defaults: Settings = {
   lang: "system",
   units: regionUnits(),
   presentation: { manual: false, auto: true, hideFromCapture: false },
-  updates: { auto: true },
+  updates: { auto: true, count: true },
   timer: { look: "clean", clockLook: "standard", color: "orange", clockColor: "white", focusSound: "off", focusVolume: 0.3 },
   productivity: { reminderSound: true, nlDates: true, quotes: false, search: "off", water: WATER_DEFAULTS, overview: OVERVIEW_PARTS_DEFAULT },
   terminal: { shell: "pwsh", fontSize: 13, startDir: "", endOnClose: false },
@@ -312,7 +320,7 @@ const defaults: Settings = {
   },
   themes: THEME_DEFAULTS,
   system: { colors: "calm", gpu: "", gpuIndex: 0, sort: "cpu" },
-  launcher: { favorites: null, hotkeys: false, hotkeyOffer: true },
+  launcher: { favorites: null, hotkeys: false, hotkeyOffer: true, iconSize: "medium", names: true },
   github: { user: "" },
   leetcode: { user: "" },
   calendar: CALENDAR_DEFAULTS,
@@ -332,9 +340,12 @@ const defaults: Settings = {
     springWhoosh: true,
     chimes: true,
   },
+  translate: { target: "", provider: false },
   taskbar: TASKBAR_DEFAULTS,
   screenTime: { on: false },
   wallpapers: WALLPAPER_DEFAULTS,
+  files: { outDir: "" },
+  pomelo: { wheel: false },
   extensions: EXTENSION_DEFAULTS,
 };
 
@@ -391,7 +402,7 @@ try {
 
 /** Crest's bar is on. Windows only: a Mac, which has no bar, never reads it on from a restored backup. */
 export function barOn(s: Settings): boolean {
-  return s.taskbar.enabled && !isMac;
+  return s.taskbar.enabled && !noWinApis;
 }
 
 /** The screen edge Crest's bar takes while it is on, null while it is off. */
@@ -428,9 +439,11 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       ...defaults.display,
       ...s.display,
       focusStyle: s.display?.focusStyle === "line" ? "line" : "dim",
-      focusClicks: s.display?.focusClicks === true,
+      // Linux has no click-through to go with it (the pointer is not polled there, see linux/input.rs).
+      focusClicks: !isLinux && s.display?.focusClicks === true,
+      lineColor: normalizeLineColor(s.display?.lineColor),
       y: fitCapsuleTop(s.display?.y),
-      monitorMode: isMac ? "chosen" : normalizeMonitorMode(s.display?.monitorMode),
+      monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode),
       ears: typeof s.display?.ears === "boolean" ? s.display.ears : defaults.display.ears,
       earRadius:
         typeof s.display?.earRadius === "number" && Number.isFinite(s.display.earRadius)
@@ -535,7 +548,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       ...s.productivity,
       search: normalizeSearch(s.productivity?.search),
       water: normalizeWater(s.productivity?.water),
-      overview: normalizeOverviewParts(s.productivity?.overview, isMac),
+      overview: normalizeOverviewParts(s.productivity?.overview, noWinApis),
     },
     terminal: { ...defaults.terminal, ...s.terminal },
     music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
@@ -543,7 +556,13 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),
     system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest }))(s.system ?? {}),
     // Only an explicit opt-in turns the keys on; an older saved `shortcuts: true` does not.
-    launcher: { favorites: normalizeFavorites(s.launcher?.favorites), hotkeys: s.launcher?.hotkeys === true, hotkeyOffer: s.launcher?.hotkeyOffer !== false },
+    launcher: {
+      favorites: normalizeFavorites(s.launcher?.favorites),
+      hotkeys: s.launcher?.hotkeys === true,
+      hotkeyOffer: s.launcher?.hotkeyOffer !== false,
+      iconSize: normalizeIconSize(s.launcher?.iconSize),
+      names: s.launcher?.names !== false,
+    },
     github: { ...defaults.github, ...s.github },
     leetcode: { ...defaults.leetcode, ...s.leetcode },
     calendar: normalizeCalendar(s.calendar),
@@ -554,6 +573,8 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     closedSize: normalizeClosedSize(s.closedSize),
     notices: normalizeNotices(s.notices),
     ask: migrateAsk(s.ask),
+    // Only an explicit true sends text to the provider.
+    translate: { target: typeof s.translate?.target === "string" ? s.translate.target : "", provider: s.translate?.provider === true },
     behavior: normalizeWindow(s.behavior, s.display?.visibility),
     dock: normalizeDock(s.dock),
     // Only a fresh install starts from the defaults (done: false); settings saved by 0.2.x have no `setup` and never see it.
@@ -571,6 +592,9 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     // Only an explicit true records: the switch is the consent.
     screenTime: { on: s.screenTime?.on === true },
     wallpapers: normalizeWallpapers(s.wallpapers),
+    files: { outDir: typeof s.files?.outDir === "string" ? s.files.outDir : "" },
+    // Only an explicit true starts a process.
+    pomelo: { wheel: s.pomelo?.wheel === true },
     extensions: normalizeExtensions(s.extensions),
   });
 }

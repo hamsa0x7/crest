@@ -41,13 +41,13 @@
   <a href="https://crestisland.app/"><img src="https://img.shields.io/badge/try%20it-in%20your%20browser-FFC75F?style=for-the-badge&labelColor=0F1015" alt="Try Cupcake in your browser" /></a>
 </p>
 
-https://github.com/user-attachments/assets/f3a34516-0d47-4f0c-a10f-25e95cc2cf64
+https://github.com/user-attachments/assets/173a5d5a-a930-4bba-ab91-0a4b0269fbba
 
 ## What it is
 
 A notch at the edge of your Windows or Mac screen that opens on hover, click or **Ctrl + Alt + Space** and holds the tools you reach for all day: about thirty of them, each one on or off as you like. On Windows, Crest can also take the place of the taskbar, with the same tools as widgets beside your apps. Free and open source, no account, nothing to pay.
 
-The video above shows them in under two minutes, and [the demo on the project page](https://crestisland.app/) lets you try every tool in your browser before you install anything.
+The video above shows the notch, the taskbar and Pomelo in a minute, and [the demo on the project page](https://crestisland.app/) lets you try every tool in your browser before you install anything.
 
 <p align="center"><img src="docs/media/features/desktop.png" alt="Crest on a Windows desktop: the notch open on Hardware, with CPU, GPU, RAM, the drive, network, power, battery, ping and the busiest processes, in the Material style with Liquid Glass, and Crest's taskbar along the bottom with its widgets, Start and the apps in the middle, the tray and the clock" width="960" /></p>
 
@@ -59,6 +59,28 @@ Closed, Cupcake is a single row: the song, a running timer, your AI limits, CPU,
   <img src="docs/media/features/downloads.png" alt="Three downloads in progress in the closed notch, 1.2 GB at 18.6 MB/s" width="318" />
   <img src="docs/media/features/caps-lock.png" alt="Caps Lock on, shown for a moment in the closed notch" width="236" />
 </p>
+
+## What's new in 1.4.0
+
+<p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4: a File Explorer window slides under the taskbar's Liquid Glass +, the Pomelo wheel opens over a photo dragged in File Explorer and the photo is dropped on WEBP, and the Files tool in the notch converts four photos to WebP" width="760" /></p>
+
+- **Search or open** on the taskbar finds apps, settings, widgets, files and quick answers, and with Ask it does what a sentence says ("set the volume to 30").
+- **Pomelo comes to Crest**: the **Files** tool converts and edits images, PDFs, audio and video, and the **Pomelo wheel** works on files dragged in File Explorer. Both run on Pomelo's engine, a separate program Crest downloads only when you ask. Windows only.
+- **Translate**, a new tool, on the PC with the lyrics' offline models.
+- **Stocks and your Portfolio** in the crypto widget, the battery, Wi-Fi and volume drawn as on an iPhone and a Mac, **Keep room for the bar** on every shape, and auto-hide only on the screen you're working on.
+- **Behind other windows** keeps the notch under every window, and Overview gets **Hibernate**.
+
+The [1.4.0 release](https://github.com/andrealo20/crest/releases/tag/v1.4.0) has the downloads and the full notes, with the fixes and the issue behind each change.
+
+## What's new in 1.3.3
+
+- **Text and QR codes from copied images** in the Clipboard: Copy text, and a link opens in the browser. All of it on this PC.
+- **One amount in several currencies** in the Converter, up to eight at once.
+- **Arrow keys between tools** while the notch is open, Alt + arrows inside a text field (Cmd + Option on a Mac).
+- **Opens on**: the notch opens on the live activity, the tool open last or one tool every time. The Launcher gets an icon size and a switch for the names.
+- **On the taskbar**, emptying the Recycle Bin asks once in Crest's own panel, Search goes beside Start, Input language shows for Chinese, Japanese and Korean too, and Windows' own status icons stay out of the tray.
+
+The [1.3.3 release](https://github.com/andrealo20/crest/releases/tag/v1.3.3) has the downloads and the full notes, with the fixes and the issue behind each change.
 
 ## What's new in 1.3.2
 
@@ -188,17 +210,11 @@ What changed in each version is in the [release notes](docs/releases).
 
 ## Install
 
-<<<<<<< HEAD
-- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store.
+- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version does not have the taskbar and Liquid Glass + for now.
 - **Installer:** download `Cupcake_x.y.z_x64-setup.exe` (or `Cupcake_x.y.z_arm64-setup.exe` on a Windows on ARM PC) from the [latest release](https://github.com/hamsa0x7/cupcake/releases/latest) and run it. It installs for your user only. The installer is not code-signed yet, so SmartScreen may warn on first launch: click **More info → Run anyway**.
 - **Portable:** unzip `Cupcake-x.y.z-Portable-x64.zip` (or `-Portable-arm64.zip`) anywhere you can write to and run `Cupcake.exe`. Nothing is installed.
 - **Mac (preview):** download `Cupcake_x.y.z_aarch64.dmg` for Apple silicon or `Cupcake_x.y.z_x64.dmg` for Intel and drag Cupcake to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Shelf, Hardware, Discord, Vault, Terminal, Launcher, Notices, Capture, Recorder, Camera and Plugins are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
-=======
-- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version does not have the taskbar and Liquid Glass + for now.
-- **Installer:** download `Crest_x.y.z_x64-setup.exe` (or `Crest_x.y.z_arm64-setup.exe` on a Windows on ARM PC) from the [latest release](https://github.com/andrealo20/crest/releases/latest) and run it. It installs for your user only. The installer is not code-signed yet, so SmartScreen may warn on first launch: click **More info → Run anyway**.
-- **Portable:** unzip `Crest-x.y.z-Portable-x64.zip` (or `-Portable-arm64.zip`) anywhere you can write to and run `Crest.exe`. Nothing is installed.
-- **Mac (preview):** download `Crest_x.y.z_aarch64.dmg` for Apple silicon or `Crest_x.y.z_x64.dmg` for Intel and drag Crest to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Up to 1.2.1 the app is not signed at all and macOS calls it damaged instead: run `xattr -dr com.apple.quarantine /Applications/Crest.app` once in Terminal. Shelf, Hardware, Discord, Vault, Terminal, Launcher, Notices, Capture, Recorder, Camera, Plugins and the taskbar are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
->>>>>>> upstream/main
+- **Linux (experimental):** there is no download yet; build it from source as [CONTRIBUTING.md](CONTRIBUTING.md#linux) explains. The port is maintained by the community and has been tried on GNOME on Wayland (through XWayland). It does not look for updates, and the Windows-only tools listed above for the Mac are missing there too.
 
 Every release has a `SHA256SUMS` file with the SHA-256 of each download, to check with `sha256sum -c SHA256SUMS --ignore-missing` or `Get-FileHash`.
 
@@ -206,11 +222,7 @@ Windows 11 or Windows 10, 64-bit (x64 or ARM64), or macOS 12 or later on Apple s
 
 ## Your data stays on your PC
 
-<<<<<<< HEAD
 No account, no analytics, no tracking. Settings and data stay on your machine, keys live in the Windows Credential Manager (the Keychain on a Mac), and Cupcake goes online by itself only for the weather in Overview, and the AI usage rings of the services you are signed in to; everything else waits until you set it up. What goes over the network, and when: [PRIVACY.md](PRIVACY.md).
-=======
-No account, no analytics, no tracking. Settings and data stay on your machine, keys live in the Windows Credential Manager (the Keychain on a Mac), and Crest goes online by itself only for the weather in Overview (which has its own switch), the update check every 4 hours and the AI usage rings of the services you are signed in to; everything else waits until you set it up. What goes over the network, and when: [PRIVACY.md](PRIVACY.md).
->>>>>>> upstream/main
 
 ## Support the project
 
@@ -242,6 +254,7 @@ Cupcake is a fork of Crest (by Andrea Loroni), which itself modified [L4-Notchba
 - The calendar maps Windows time zone names to IANA names with the table from [jiff](https://github.com/BurntSushi/jiff) (MIT, [licenses/jiff-LICENSE](licenses/jiff-LICENSE)), which also supplies the time zone database.
 - The QR code that sends Shelf files to a phone comes from [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, [licenses/qrcodegen-MIT.txt](licenses/qrcodegen-MIT.txt)).
 - The wallpapers are not part of Crest's code and not under its GPL-3.0: 18 photos from [Unsplash](https://unsplash.com) under the Unsplash License, each credited to its photographer, and 6 of unknown source, left out of the Microsoft Store version ([src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)). The full-size pictures are downloaded on first use, not shipped with Crest.
+- The Files tool's program, `pomelo-engine.exe`, is made from Pomelo by Andrea Loroni: it is closed source, not part of Crest's code and not under its GPL-3.0, and it is downloaded on request, not shipped with Crest. This repository holds only the bridge that starts it ([docs/features.md](docs/features.md#files)).
 - Weather data is by [Open-Meteo.com](https://open-meteo.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the installers, the Store package and the portable zip carry the licence texts in `LICENSE` and `licenses/`.
 - The design follows Apple's Dynamic Island and the macOS app OmniNotch. Cupcake is not affiliated with Apple or OmniNotch.
 - Cupcake is an independent project by hamsa0x7. It is not made, sponsored or endorsed by Microsoft or Google.

@@ -55,6 +55,16 @@
         <desktop:Extension Category="windows.startupTask" Executable="cupcake.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="CupcakeStartup" Enabled="false" DisplayName="Cupcake" />
         </desktop:Extension>
+        <uap:Extension Category="windows.protocol" Executable="cupcake.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap:Protocol Name="cupcake">
+            <uap:DisplayName>Cupcake</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <uap:Extension Category="windows.protocol" Executable="cupcake.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap:Protocol Name="crest">
+            <uap:DisplayName>Cupcake</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
         <!-- cupcake-notify (docs/notices.md) runs by name from any terminal. An extension of this app, not an app of its own:
              the Store refuses a second app without a Start menu entry. -->
         <uap5:Extension Category="windows.appExecutionAlias" Executable="crest-notify.exe" EntryPoint="Windows.FullTrustApplication">

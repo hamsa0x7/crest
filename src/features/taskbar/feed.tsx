@@ -14,7 +14,7 @@ import { ringProps, ringProviders } from "../../notch/row/parts/Rings";
 import { barParts } from "../../notch/row/visibility";
 import { holdLevels } from "../../platform/audio";
 import { useNowPlaying } from "../../platform/media";
-import { isMac, isNative } from "../../platform/native";
+import { isNative, noWinApis } from "../../platform/native";
 import { build, taskbar } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { useDiscordCall } from "../discord/store";
@@ -35,7 +35,7 @@ import { anyBarTool, barPanels, onBarShows } from "./barPanels";
 import { EMPTY_FEED, barFeed, feedStores, noticeCount, panelOpen, panelStores } from "./barStores";
 import { BluetoothSource, TempsSource } from "./deviceSources";
 import { CryptoSource, CurrencySource } from "./marketSources";
-import { variantOf } from "./model";
+import { batteryOnBar, variantOf } from "./model";
 import { useSlice } from "./slice";
 import { topApp, type TopApp } from "./systemWidgets";
 import { UnreadSource } from "./unreadSource";
@@ -58,7 +58,7 @@ const noBar = createStore(false);
 
 /** The Windows app only: shares the widgets' data with the bar from its hello on, the panel's stores while the panel shows a tool, and follows whether the bar shows. */
 export function startBarShare() {
-  if (!isNative || isMac) return;
+  if (!isNative || noWinApis) return;
   // The panel's raw stores go to the bar only while a tool shows there.
   barPanels.subscribe(() => panelOpen.set(anyBarTool()));
   onBarShows("media", (on) => barMedia.set(on));
@@ -136,8 +136,9 @@ function ReadingsSource() {
   const s = settings.use(), closed = s.closed;
   const v = variantOf(s.taskbar.variants, "readings");
   // The part forced on: the bar shows readings with the notch's part off; the network's line reads the network with NET off too.
-  // No gaming: the bar hides over full-screen apps.
-  useSlice("readings", useReadings({ ...closed, parts: { ...closed.parts, readings: true }, readings: { ...closed.readings, net: closed.readings.net || v === "net" } }, false));
+  // The battery goes while the Battery widget is on the bar (batteryOnBar); the notch keeps its own. No gaming: the bar hides over full-screen apps.
+  const readings = { ...closed.readings, net: closed.readings.net || v === "net", battery: closed.readings.battery && !batteryOnBar(s.taskbar.zones) };
+  useSlice("readings", useReadings({ ...closed, parts: { ...closed.parts, readings: true }, readings }, false));
   const { cpu, down, up } = system.use().history;
   // The history is filled linearly once a second when only the bar asks, every 2 to 3 s (design 2D); gaps go as null, since NaN crosses the bridge as JSON null.
   const last30 = (h: number[]) => h.slice(-30).map((x) => (Number.isNaN(x) ? null : Math.round(x)));
@@ -225,7 +226,8 @@ function DiskSource() {
  * to-do, the note, Keep awake and the wallpaper: the bar counts the time itself, Rust tells the bar about the microphone and the
  * wallpaper, Keep awake comes with the feed's stores, and the others are saved stores.
  */
-const SOURCES: Partial<Record<PartId, () => null>> = {
+// A source may render the one of its widget's version (CryptoSource).
+const SOURCES: Partial<Record<PartId, () => ReactNode>> = {
   weather: WeatherSource,
   title: TitleSource,
   equalizer: EqualizerSource,

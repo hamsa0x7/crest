@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  stockSymbol,
   jumpHeading,
   GROUP_MENU,
   movedOrder,
   previewDrop,
   recycleName,
+  emptyWarning,
   shiftMenu,
   windowMenuRows,
   COMPACT_PAD,
@@ -56,6 +58,7 @@ import {
   taskbarShown,
   trayIcon,
   trayOnBar,
+  batteryOnBar,
   trayWanted,
   variantOf,
   windowBadge,
@@ -74,6 +77,16 @@ test("any saved value becomes valid bar settings", () => {
   assert.equal(normalizeTaskbar({ enabled: true }).enabled, true);
   assert.equal(normalizeTaskbar({ autoHide: true }).autoHide, true);
   assert.equal(normalizeTaskbar({ autoHide: "yes" }).autoHide, false);
+  // On unless switched off: settings saved before the switch keep the percentage they had.
+  assert.equal(normalizeTaskbar({}).batteryPercent, true);
+  assert.equal(normalizeTaskbar({ batteryPercent: false }).batteryPercent, false);
+  // The search panel's glow too: settings saved before its switch keep it.
+  assert.equal(normalizeTaskbar({}).searchGlow, true);
+  assert.equal(normalizeTaskbar({ searchGlow: false }).searchGlow, false);
+  // Keep room for the bar starts off: the floating shapes float over the windows, as before it existed (#108).
+  assert.equal(normalizeTaskbar({}).keepClear, false);
+  assert.equal(normalizeTaskbar({ keepClear: true }).keepClear, true);
+  assert.equal(normalizeTaskbar({ keepClear: "yes" }).keepClear, false);
   assert.equal(normalizeTaskbar({ endTask: true }).endTask, true);
   assert.equal(normalizeTaskbar({ endTask: "yes" }).endTask, false);
   assert.equal(normalizeTaskbar({ height: 100 }).height, 64);
@@ -160,8 +173,23 @@ test("the bar's clock has its own date and seconds", () => {
 });
 
 test("each widget with versions starts on today's look", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", wallpaper: "thumb" });
+  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", wallpaper: "thumb", crypto: "coin" });
   assert.deepEqual(TASKBAR_DEFAULTS.variants, {});
+});
+
+test("the crypto widget shows a coin, a stock by its Yahoo Finance symbol or the Depot, and keeps only a symbol Yahoo could know", () => {
+  assert.deepEqual(normalizeTaskbar({ variants: { crypto: "stock" } }).variants, { crypto: "stock" });
+  assert.deepEqual(normalizeTaskbar({ variants: { crypto: "bond" } }).variants, {});
+  assert.equal(stockSymbol(" vwce.de "), "VWCE.DE");
+  for (const ok of ["AAPL", "BRK-B", "^GSPC", "EURUSD=X", "ENI.MI"]) assert.equal(stockSymbol(ok), ok);
+  for (const bad of ["", "...", "A B", "AAPL/X", "ÄPPL", "ABCDEFGHIJKLMNOP", 42, null]) assert.equal(stockSymbol(bad), null, String(bad));
+  assert.equal(normalizeTaskbar({}).stock, "AAPL");
+  assert.equal(normalizeTaskbar({ stock: "msft" }).stock, "MSFT");
+  assert.equal(normalizeTaskbar({ stock: "a b" }).stock, "AAPL");
+  // Its range: today unless a week, a month or a year was picked.
+  assert.equal(normalizeTaskbar({}).marketRange, "1d");
+  assert.equal(normalizeTaskbar({ marketRange: "1y" }).marketRange, "1y");
+  assert.equal(normalizeTaskbar({ marketRange: "5y" }).marketRange, "1d");
 });
 
 test("the second group's versions are kept as saved, anything else dropped", () => {
@@ -521,10 +549,15 @@ test("the notch tells Rust whether a zone holds the tray, whether the bar is on 
   assert.equal(trayOnBar({ left: [], center: ["start", "apps"], right: ["crest"] }), false);
 });
 
+test("with the Battery widget on the bar, Stato and the Hardware widget leave their battery out", () => {
+  assert.equal(batteryOnBar(TASKBAR_DEFAULTS.zones), false);
+  assert.equal(batteryOnBar({ left: ["battery"], center: ["start", "apps"], right: ["status"] }), true);
+});
+
 test("the bar offers every tool but the seven whose widget opens the same panel, and Find on screen last", () => {
-  assert.equal(TOOL_BUTTONS.length, 28);
+  assert.equal(TOOL_BUTTONS.length, 30);
   for (const id of ["timer", "discord", "github", "leetcode", "calendar", "weather", "screentime"]) assert.equal(TOOL_BUTTONS.includes(id), false, id);
-  for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "wallpapers"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
+  for (const id of ["overview", "media", "notes", "clipboard", "agents", "calc", "wallpapers", "translate", "files"]) assert.equal(TOOL_BUTTONS.includes(id), true, id);
   assert.equal(TOOL_BUTTONS.at(-1), "find");
 });
 
@@ -861,4 +894,11 @@ test("every click on a folder opens it, Win+number too, Win+Alt+number and Shift
 test("the window buttons of one app side by side are one place", () => {
   const slots = [{ id: "a", x: 100, w: 40 }, { id: "a", x: 146, w: 40 }, { id: "b", x: 192, w: 40 }, { id: "a", x: 238, w: 40 }];
   assert.deepEqual(pinSlots(slots), [{ id: "a", x: 100, w: 86 }, { id: "b", x: 192, w: 40 }, { id: "a", x: 238, w: 40 }]);
+});
+
+test("the bin's warning counts its items, one in the singular", () => {
+  assert.deepEqual(emptyWarning(null), ["Der Papierkorb ist leer"]);
+  assert.deepEqual(emptyWarning(0), ["Der Papierkorb ist leer"]);
+  assert.deepEqual(emptyWarning(1), ["1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."]);
+  assert.deepEqual(emptyWarning(7), ["{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", { n: 7 }]);
 });

@@ -28,7 +28,8 @@ export function LyricsPanel({ np }: { np: NowPlaying }) {
   const lines = useRomanized(useOfflineTranslation(np, linesOf(state), music.lyricTranslation && music.offlineTranslation === true), music.lyricRoman);
   const index = useLyricIndex(lines, np);
   const list = useRef<HTMLDivElement>(null);
-  const userScrolledAt = useRef(0);
+  // No wheel yet: 0 would read as one in the page's first seconds (performance.now() counts from the load) and hold the first scroll
+  const userScrolledAt = useRef(-Infinity);
 
   useEffect(() => {
     const el = list.current;
@@ -49,9 +50,9 @@ export function LyricsPanel({ np }: { np: NowPlaying }) {
   return (
     <motion.div
       className="flex min-h-0 flex-1 flex-col"
-      initial={{ opacity: 0, filter: "blur(4px)" }}
-      animate={{ opacity: 1, filter: "blur(0px)", transition: { ...content.enter, delay: 0.06 } }}
-      exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1, transition: { ...content.enter, delay: 0.06 } }}
+      exit={{ opacity: 0, transition: content.exit }}
     >
       <div className="mx-0.5 mt-2 mb-1 h-px shrink-0 bg-separator" />
       {message ? (

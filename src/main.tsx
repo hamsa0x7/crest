@@ -5,7 +5,7 @@ import "./styles/global.css";
 import "./extensions";
 import { Notch } from "./notch/Notch";
 import { DesktopMock } from "./dev/DesktopMock";
-import { isMac, isNative } from "./platform/native";
+import { noWinApis, isNative } from "./platform/native";
 import { startDropListener } from "./platform/drop";
 import { clipboard } from "./platform/clipboard";
 import { settings } from "./settings/store";
@@ -42,6 +42,7 @@ import { startBarPanels } from "./features/taskbar/barPanels";
 import { WidgetSources, startBarShare } from "./features/taskbar/feed";
 import { startWallpaperShow } from "./features/wallpapers/store";
 import { startSettingsBridge } from "./features/settings/window/shared";
+import { startPomeloWheel } from "./features/pomelo/store";
 import { demo, showcase } from "./dev/showcase-data";
 import { startShowcase } from "./dev/showcase";
 import { startDemo } from "./dev/demo";
@@ -90,7 +91,7 @@ let lastDisplay = "";
 let lastScale = 100;
 const syncDisplay = () => {
   const { display, gaming, behavior } = settings.get();
-  const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale]);
+  const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale, behavior.behind]);
   const key = `${rules}|${display.monitor}|${display.monitorMode}|${display.offset}|${placementKey()}|${gaming.mode}`;
   if (key === lastDisplay) return;
   lastDisplay = key;
@@ -124,9 +125,11 @@ settings.subscribe(syncClipboardMode);
 
 // The tray menu is Rust's; its texts follow the language from here.
 language.subscribe(() =>
-  setTrayTexts({ open: t("Cupcake öffnen"), settings: t("Einstellungen …"), autostart: isMac ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Cupcake beenden") }),
+  setTrayTexts({ open: t("Cupcake öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Cupcake beenden") }),
 );
 const languageReady = startLanguage(settings);
+// The Pomelo wheel, only once its switch is on; it starts in the interface language.
+void languageReady.then(startPomeloWheel);
 
 // The notch isn't a web page: no browser context menu (except in text fields for
 // cut/paste) and in the app no browser shortcuts like reload or print.
@@ -179,7 +182,7 @@ function App() {
       <MotionConfig reducedMotion="user">
         {!isNative && <DesktopMock />}
         <Notch />
-        {isNative && !isMac && <WidgetSources />}
+        {isNative && !noWinApis && <WidgetSources />}
       </MotionConfig>
     </ErrorBoundary>
   );

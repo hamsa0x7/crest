@@ -652,8 +652,8 @@ pre code {
 }
 
 .privacy {
-  background: var(--y);
-  color: #000;
+  background: #000;
+  color: var(--label);
 }
 .privacy-row {
   display: grid;
@@ -724,8 +724,8 @@ pre code {
 }
 
 .install {
-  background: var(--p);
-  color: #000;
+  background: #000;
+  color: var(--label);
 }
 .giant {
   font-size: var(--step-display) !important;
@@ -1052,5 +1052,77 @@ details p {
   summary::after {
     transform: none;
     transition: none;
+  }
+}
+
+/* Read by a screen reader, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Try it: a light sweeps across it again and again, to invite the click. Still under reduced motion. */
+.btn-shine {
+  position: relative;
+  isolation: isolate;
+}
+.btn-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.5) 50%, transparent 65%) 150% 0 / 250% 100% no-repeat;
+  pointer-events: none;
+  animation: shine-sweep 2.6s ease-in-out infinite;
+}
+.btn-light.btn-shine::after {
+  background-image: linear-gradient(110deg, transparent 35%, rgb(123 97 255 / 0.4) 50%, transparent 65%);
+}
+@keyframes shine-sweep {
+  0%,
+  35% {
+    background-position: 150% 0;
+  }
+  75%,
+  100% {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-shine::after {
+    animation: none;
+  }
+}
+
+/* Get Crest bounces now and then, a jump and a smaller one, to invite the click. On `translate`, so the hover's scale still works. Still under reduced motion. */
+.btn-bounce {
+  animation: get-bounce 2.6s cubic-bezier(0.28, 0.84, 0.42, 1) infinite;
+}
+@keyframes get-bounce {
+  0%,
+  60%,
+  100% {
+    translate: 0 0;
+  }
+  70% {
+    translate: 0 -9px;
+  }
+  80% {
+    translate: 0 0;
+  }
+  87% {
+    translate: 0 -3px;
+  }
+  93% {
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-bounce {
+    animation: none;
   }
 }

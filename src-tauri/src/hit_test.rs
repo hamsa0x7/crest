@@ -17,6 +17,9 @@
 //! (`track`, `set_zones`), and `taskbar://hover` tells that page when the pointer comes onto one and leaves. Focus mode
 //! puts only the notch aside.
 
+// Linux has no pointer to poll (linux/input.rs sets the window's input shape instead), so the polling half of this file is not used there.
+#![cfg_attr(target_os = "linux", allow(dead_code))]
+
 #[cfg(windows)]
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
@@ -41,6 +44,14 @@ pub struct HitRect {
 }
 
 impl HitRect {
+    /// The zone as whole logical px (CSS px times the page's zoom), rounded outwards.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn logical(&self, zoom: f64) -> (i32, i32, i32, i32) {
+        let (x0, y0) = ((self.x * zoom).floor(), (self.y * zoom).floor());
+        let (x1, y1) = (((self.x + self.w) * zoom).ceil(), ((self.y + self.h) * zoom).ceil());
+        (x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32)
+    }
+
     pub(crate) fn contains(&self, x: f64, y: f64) -> bool {
         x >= self.x && x <= self.x + self.w && y >= self.y && y <= self.y + self.h
     }
@@ -106,6 +117,11 @@ impl HitState {
         self.refresh.store(true, Ordering::Relaxed);
     }
 
+    /// The notch is kept open (its pin).
+    pub(crate) fn kept_open(&self) -> bool {
+        *self.pinned.lock().unwrap()
+    }
+
     pub fn set_edge(&self, edge: &str) {
         self.edge.store(match edge { "bottom" => 1, "left" => 2, "right" => 3, _ => 0 }, Ordering::Relaxed);
     }
@@ -115,20 +131,44 @@ impl HitState {
         self.refresh();
     }
 
+    /// The parts of the window that take the pointer, as (x, y, w, h) in logical px; None = all of it (pinned).
+    /// Linux sets this as the window's input shape instead of polling the pointer (linux/input.rs).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn input_zones(&self) -> Option<Vec<(i32, i32, i32, i32)>> {
+        if *self.pinned.lock().unwrap() {
+            return None;
+        }
+        let zoom = self.zoom();
+        let mut zones = vec![self.rect.lock().unwrap().logical(zoom)];
+        zones.extend(self.pet.lock().unwrap().map(|p| p.logical(zoom)));
+        Some(zones)
+    }
+
     fn zoom(&self) -> f64 {
         let z = f64::from_bits(self.zoom.load(Ordering::Relaxed));
         if z > 0.0 { z } else { 1.0 }
     }
 }
 
+/// Linux has no pointer to poll (Wayland hides it from a client), so the zones are the window's input shape.
+#[cfg(target_os = "linux")]
+fn apply_zones(window: &WebviewWindow, state: &HitState) {
+    crate::linux::input::apply(window, state.input_zones());
+}
+
+#[cfg(not(target_os = "linux"))]
+fn apply_zones(_: &WebviewWindow, _: &HitState) {}
+
 #[tauri::command]
-pub fn set_hit_rect(rect: HitRect, state: State<'_, HitState>) {
+pub fn set_hit_rect(rect: HitRect, window: WebviewWindow, state: State<'_, HitState>) {
     *state.rect.lock().unwrap() = rect;
+    apply_zones(&window, &state);
 }
 
 #[tauri::command]
-pub fn set_pet_rect(rect: Option<HitRect>, state: State<'_, HitState>) {
+pub fn set_pet_rect(rect: Option<HitRect>, window: WebviewWindow, state: State<'_, HitState>) {
     *state.pet.lock().unwrap() = rect;
+    apply_zones(&window, &state);
 }
 
 #[tauri::command]
@@ -136,9 +176,12 @@ pub fn set_passthrough(on: bool, state: State<'_, HitState>) {
     state.passthrough.store(on, Ordering::Relaxed);
 }
 
+/// Kept open (the pin in the notch's header); with Behind on, kept open it rests under the windows again (display.rs `restack`).
 #[tauri::command]
-pub fn set_pinned(pinned: bool, state: State<'_, HitState>) {
+pub fn set_pinned(pinned: bool, window: WebviewWindow, state: State<'_, HitState>, app: AppHandle) {
     *state.pinned.lock().unwrap() = pinned;
+    apply_zones(&window, &state);
+    crate::display::restack(&app);
 }
 
 /// Lets the pointer through `label`'s window except over the zones its page reports, none until it reports. The caller
@@ -346,7 +389,9 @@ fn poll_zoned(app: &AppHandle, state: &HitState, last: &mut HashMap<isize, bool>
             continue;
         }
         let Some((dx, dy, scale)) = geometry(z.hwnd) else { continue };
-        let (inside, distance) = over(&z.zones, dx / scale, dy / scale);
+        // The bars' pages are drawn at Windows' Text size too: without it a bottom bar took no click above 100 %.
+        let (x, y) = to_page(dx, dy, scale, 1.0, crate::text_scale::get());
+        let (inside, distance) = over(&z.zones, x, y);
         near = near.min(distance);
         let was = last.get(&z.hwnd).copied();
         // Only on a change: every call goes through the event loop.
@@ -430,8 +475,8 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 let primary = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
                 GetAsyncKeyState(primary.0 as i32) as u16 & 0x8000 != 0
             };
-            #[cfg(target_os = "macos")]
-            let dragging = crate::macos::left_button_down();
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            let dragging = crate::native::left_button_down();
             let passthrough = state.passthrough.load(Ordering::Relaxed);
             // Edge distance to the nearest hit zone, the other windows' too; a held button keeps the fast poll (drags,
             // triple click in focus mode).
@@ -474,6 +519,10 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
 
             let inside = if drag_active { rect.grown(state.edge.load(Ordering::Relaxed)) } else { rect }.contains(x, y);
             let on_pet = !inside && pet.is_some_and(|p| p.contains(x, y));
+            // Resting under the other windows (Behind), a window over the notch takes the pointer: no hover opens it beneath.
+            // shortcut: Windows only; on a Mac a notch under a window can still open beneath it, as it has no such check yet.
+            #[cfg(windows)]
+            let (inside, on_pet) = if (inside || on_pet) && crate::display::covered(hwnd) { (false, false) } else { (inside, on_pet) };
             let ignore = !inside && !on_pet && !*state.pinned.lock().unwrap();
             if (on_pet && !last_on_pet) || (inside && last_inside != Some(true)) {
                 crate::remember_foreground(&window);

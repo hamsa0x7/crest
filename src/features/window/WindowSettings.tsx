@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLineUp, Plus, X } from "../../ui/iconset";
-import { isMac } from "../../platform/native";
+import { isLinux, isMac, noWinApis } from "../../platform/native";
 import { windowShell, type HotkeyState, type RunningApp } from "../../platform/services";
 import { settings } from "../../settings/store";
 import { tabs, settingsTab, findTab, type NotchTab } from "../../notch/tabs";
@@ -34,7 +34,7 @@ export function WindowSettings() {
   return (
     <>
       <Rules />
-      {!isMac && <AppRules />}
+      {!noWinApis && <AppRules />}
       <Shortcuts />
       <Panel />
       <Mouse />
@@ -47,9 +47,9 @@ function Rules() {
   const r = s.behavior.rules;
   const gaming = s.gaming.mode !== "off";
   return (
-    <Group title={isMac ? undefined : t("Wenn ein Fenster den Bildschirm füllt")} id="settings-window">
+    <Group title={noWinApis ? undefined : t("Wenn ein Fenster den Bildschirm füllt")} id="settings-window">
       {/* The window watcher behind the rules is Windows only. */}
-      {!isMac && (
+      {!noWinApis && (
         <>
           {CONTEXTS.map((c) => (
             <Row key={c} icon={contextSymbol[c]} label={t(contextLabel[c])} hint={gaming && c !== "maximized" ? t("Der Gaming-Modus hält Cupcake hier sichtbar") : t(contextHint[c])}>
@@ -68,11 +68,17 @@ function Rules() {
           </Row>
         </>
       )}
-      <Row icon="flip_to_front" label={t("Nach vorne holen")} hint={t("Wenn ein anderes Fenster über Cupcake liegt")}>
-        <Button icon={ArrowLineUp} onClick={windowShell.raise}>
-          {t("Jetzt")}
-        </Button>
+      <Row icon="desktop_windows" label={t("Hinter anderen Fenstern")} hint={t("Cupcake bleibt auf dem Desktop unter allen Fenstern, auch offen gehalten. Mit dem Tastenkürzel oder aus dem Infobereich geöffnet kommt es nach vorne, bis es sich schließt; Lautstärke und Helligkeit erscheinen darüber")}>
+        <Switch label={t("Hinter anderen Fenstern")} checked={s.behavior.behind} onChange={(behind) => updateBehavior(() => ({ behind }))} />
       </Row>
+      {/* Resting under the windows on purpose, there is nothing to bring to the front. */}
+      {!s.behavior.behind && (
+        <Row icon="flip_to_front" label={t("Nach vorne holen")} hint={t("Wenn ein anderes Fenster über Cupcake liegt")}>
+          <Button icon={ArrowLineUp} onClick={windowShell.raise}>
+            {t("Jetzt")}
+          </Button>
+        </Row>
+      )}
     </Group>
   );
 }
@@ -172,7 +178,7 @@ function AppRules() {
   );
 }
 
-const hotkeyLabel: Record<HotkeyKind, string> = { open: "Öffnen und schließen", hide: "Cupcake aus- und einblenden", resize: "Größe ändern", find: "Auf dem Bildschirm suchen", mic: "Mikrofon stummschalten" };
+const hotkeyLabel: Record<HotkeyKind, string> = { open: "Öffnen und schließen", hide: "Cupcake aus- und einblenden", resize: "Größe ändern", find: "Auf dem Bildschirm suchen", mic: "Mikrofon stummschalten", search: "Suche der Leiste öffnen" };
 const hotkeyHint: Record<HotkeyKind, string> = {
   open: "Öffnet und schließt die Notch von überall",
   hide: "Blendet Cupcake aus, bis du es wieder drückst",
@@ -181,10 +187,11 @@ const hotkeyHint: Record<HotkeyKind, string> = {
     : "Mit Alt, einer weiteren Taste und den Pfeiltasten: ←/→ Breite, ↑/↓ Höhe des offenen Tools",
   find: "Liest den Text auf allen Bildschirmen und öffnet die Suche darin",
   mic: "Schaltet das Standard-Mikrofon stumm und wieder ein, von überall",
+  search: "Öffnet die Suche von Crests Leiste aus jeder App; ruht, solange eine App im Vollbild läuft",
 };
 const recordErrors: Record<RecordError, string> = {
-  "need-modifier": isMac ? "Buchstaben und Ziffern brauchen Ctrl, Option oder Cmd; F1 bis F24 gehen allein" : "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
-  "resize-modifiers": isMac ? "Option und eine weitere Taste (Ctrl, Umschalt oder Cmd) halten" : "Alt und eine weitere Taste (Strg, Umschalt oder Win) halten",
+  "need-modifier": isMac ? "Buchstaben und Ziffern brauchen Ctrl, Option oder Cmd; F1 bis F24 gehen allein" : isLinux ? "Buchstaben und Ziffern brauchen Strg, Alt oder Super; F1 bis F24 gehen allein" : "Buchstaben und Ziffern brauchen Strg, Alt oder Win; F1 bis F24 gehen allein",
+  "resize-modifiers": isMac ? "Option und eine weitere Taste (Ctrl, Umschalt oder Cmd) halten" : isLinux ? "Alt und eine weitere Taste (Strg, Umschalt oder Super) halten" : "Alt und eine weitere Taste (Strg, Umschalt oder Win) halten",
   "resize-arrow": "Halte die Tasten und drücke eine Pfeiltaste",
   "unsupported-key": "Diese Taste geht nicht als Tastenkürzel",
 };
@@ -195,16 +202,17 @@ function Shortcuts() {
       <HotkeyRow kind="open" icon="keyboard" />
       <HotkeyRow kind="hide" icon="visibility_off" />
       <HotkeyRow kind="resize" icon="aspect_ratio" />
-      {!isMac && <HotkeyRow kind="find" icon="screen_search_desktop" />}
+      {!noWinApis && <HotkeyRow kind="find" icon="screen_search_desktop" />}
       <HotkeyRow kind="mic" icon="mic_off" />
+      {!noWinApis && <HotkeyRow kind="search" icon="search" />}
       <ToolHotkeys />
     </Group>
   );
 }
 
-/** A keycap in the interface language: Ctrl is "Strg" and Space "Leertaste" in German; on a Mac the Win key is Cmd and Alt is Option. */
+/** A keycap in the interface language: Ctrl is "Strg" and Space "Leertaste" in German; on a Mac the Win key is Cmd and Alt is Option, on Linux it is Super. */
 export const keyText = (k: string) =>
-  k === "Space" ? t("Leertaste") : isMac ? (k === "Win" ? "Cmd" : k === "Alt" ? "Option" : k) : k === "Ctrl" ? t("Strg") : k === "Alt" ? t("Alt") : k;
+  k === "Space" ? t("Leertaste") : isMac ? (k === "Win" ? "Cmd" : k === "Alt" ? "Option" : k) : k === "Ctrl" ? t("Strg") : k === "Alt" ? t("Alt") : isLinux && k === "Win" ? "Super" : k;
 
 const toolName = (id: string) => {
   const tab = findTab(id);
@@ -267,7 +275,7 @@ function shortcutHint(r: { error: RecordError | null; clash: Holder | null; stat
           : r.status === "invalid"
             ? t("Nicht erkannt, bitte neu aufnehmen")
             : r.altGr
-              ? t("Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Win dazunehmen")
+              ? t(isLinux ? "Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Super dazunehmen" : "Strg+Alt ist auf vielen Tastaturen AltGr und tippt dann z. B. @ oder €; besser Umschalt oder Win dazunehmen")
               : fallback;
   const warn = !!r.error || !!r.clash || !!r.off || r.status === "in-use" || r.status === "invalid" || r.altGr;
   return <span className={warn ? "text-orange" : undefined}>{text}</span>;
@@ -450,6 +458,9 @@ function Panel() {
       </Row>
       <Row icon="format_color_fill" label={t("Hintergrund der Werkzeugleiste")}>
         <Switch label={t("Hintergrund der Werkzeugleiste")} checked={b.toolBarFill} onChange={(toolBarFill) => updateBehavior({ toolBarFill })} />
+      </Row>
+      <Row icon="label" label={t("Name des gewählten Tools")}>
+        <Switch label={t("Name des gewählten Tools")} checked={b.toolNames} onChange={(toolNames) => updateBehavior({ toolNames })} />
       </Row>
       <Row icon="zoom_in" label={t("Skalierung")} hint={t("Zeichnet Cupcake größer, wie eine höhere Windows-Skalierung nur für Cupcake")}>
         {/* Steps instead of a slider: the scale redraws the whole page, so a dragged thumb would move under the pointer. */}

@@ -57,6 +57,9 @@ interface Props { shape: BarShape; boxes: Box[]; radius: number; veil: number; d
  * runs no glass, as a hidden one. `panel` is what the panels above the bar wear: under Liquid Glass + (the look, not whether it shows)
  * the bar's ink, fill included, and a CSS rim light; otherwise nothing, and they keep the theme's colours. `look` is barLook's.
  */
+/** The browser demo's bar (src/dev/demoBar.tsx) clears its glass past the theme's clearest veil, to show the wallpaper; null in the app. */
+export const demoClearest = createStore<number | null>(null);
+
 export function useBarSurface(
   boxes: Box[],
   slid: boolean,
@@ -76,7 +79,9 @@ export function useBarSurface(
   const ink = look === "plus" ? { ...darkInk(), "--accent": darkInk()["--theme-accent"] } : surface === "notch" ? closed : undefined;
   const radius = barRadius(shape, height, look);
   const dark = ink ? true : theme.dark;
-  const veil = barVeil({ transparency, glass: glass && supported, reduced, ...themeVeils(ink ?? theme.vars) });
+  const veils = themeVeils(ink ?? theme.vars), floor = demoClearest.use();
+  if (floor !== null) veils.clearest = Math.min(veils.clearest, floor);
+  const veil = barVeil({ transparency, glass: glass && supported, reduced, ...veils });
   const on = glass && supported && !reduced && page && bar && !slid && !saving;
   const need = on ? barNeed(boxes, dpr) : null;
   const needKey = JSON.stringify(need);
@@ -166,10 +171,13 @@ function startBarGlass(canvas: HTMLCanvasElement, now: { current: Props & { redu
     // Sized here, when the shapes change: never per frame.
     const dpr = devicePixelRatio, { top, h } = glassArea(edge, shapes, innerHeight, GLASS.zoneMargin);
     const pw = Math.round(innerWidth * dpr), ph = Math.max(1, Math.round(h * dpr));
-    if (canvas.width !== pw || canvas.height !== ph || canvas.style.top !== `${top}px`) {
+    // The shapes are in the page's px; the canvas sits in its container, which starts at 0 in the bar's window and lower in the browser
+    // demo, where the bar is a layer along the bottom of the notch's page (src/dev/demoBar.tsx).
+    const at = top - (canvas.offsetParent?.getBoundingClientRect().top ?? 0);
+    if (canvas.width !== pw || canvas.height !== ph || canvas.style.top !== `${at}px`) {
       canvas.width = pw;
       canvas.height = ph;
-      Object.assign(canvas.style, { top: `${top}px`, width: `${innerWidth}px`, height: `${h}px` });
+      Object.assign(canvas.style, { top: `${at}px`, width: `${innerWidth}px`, height: `${h}px` });
     }
     if (!copy.meta || !tokens) return clear();
     const { u, p } = gpu.main, map = textureMap({ left: 0, top }, 1, dpr, copy.meta), sliders = settings.get().themes;

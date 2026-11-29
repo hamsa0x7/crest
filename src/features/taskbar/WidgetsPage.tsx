@@ -7,19 +7,21 @@ import { PART_IDS, type PartId } from "../../notch/row/parts";
 import { partInfo } from "../../notch/row/partInfo";
 import { settings, type Settings } from "../../settings/store";
 import type { RowSymbol } from "../../ui/materialNames";
-import { Group, Row, Select } from "../../ui/controls";
+import { Group, Row, Segmented, Select, Switch } from "../../ui/controls";
 import { clocks } from "../clocks/store";
 import { normalizeZones } from "../clocks/zones";
 import { liveSupport } from "../../notch/glass/live";
 import { darkInk, useClosedInk } from "../themes/store";
 import { barLook } from "./look";
-import type { Zone } from "./model";
+import { RANGE_LABEL } from "./markets";
+import { CRYPTO_COINS, MARKET_RANGES, SYS_IDS, variantOf, type SysId, type Zone } from "./model";
+import { SearchBoxFace, SYS_INFO } from "./window/SysItems";
 import { SAMPLE_AT, SAMPLE_TIMER, sampleFeed } from "./sampleFeed";
 import { statusPill } from "./statusModel";
 import { setTaskbar } from "./store";
 import { UnreadPicks } from "./UnreadPicks";
-import { widgetNeeds } from "./WidgetRows";
-import { addWidget, applyChoice, barWidgets, chosenChoice, pillWidget, previewInk, removeWidget, variantKey, widgetChoices, type WidgetChoice } from "./widgets";
+import { StockField, widgetNeeds } from "./WidgetRows";
+import { addWidget, applyChoice, barWidgets, chosenChoice, pillWidget, previewInk, removeWidget, variantKey, widgetChoices, type Removable, type WidgetChoice } from "./widgets";
 import { widgetBody } from "./window/Widget";
 
 /*
@@ -56,6 +58,10 @@ const VARIANT_LABEL: Record<string, string> = {
   cells: "Zellen",
   gauge: "Zeiger",
   dots: "Punkte",
+  classic: "Klassisch",
+  coin: "Münze",
+  stock: "Aktie",
+  portfolio: "Depot",
   text: "Titelzeile",
   play: "Mit Wiedergabetaste",
   cover: "Cover und Tasten",
@@ -129,6 +135,25 @@ const SYMBOL: Record<PartId, RowSymbol> = {
   timeline: "wb_twilight",
   wallpaper: "image",
 };
+/** Each Windows button's row symbol under Material: the Material glyph of its own icon (SysItems.tsx SYS_INFO). */
+const SYS_SYMBOL: Record<SysId, RowSymbol> = {
+  search: "search",
+  taskview: "content_copy",
+  widgets: "grid_view",
+  desktop: "desktop_windows",
+  input: "translate",
+  privacy: "mic",
+  recycle: "delete",
+  theme: "dark_mode",
+  keyboard: "keyboard",
+  notifications: "notifications",
+  dnd: "notifications_off",
+  recent: "file_copy",
+  searchbox: "auto_awesome",
+  deskicons: "apps",
+  eject: "eject",
+  hotspot: "wifi_tethering",
+};
 const choiceLabel = (c: WidgetChoice) => t(c.variant === "digital" ? (c.date ? "Uhrzeit und Datum" : "Nur Uhrzeit") : VARIANT_LABEL[c.variant ?? ""]);
 
 export function WidgetsPage() {
@@ -136,13 +161,28 @@ export function WidgetsPage() {
   const s = settings.use();
   const zones = normalizeZones(clocks.use());
   return (
-    <Group id="settings-taskbar-widgets">
-      {PART_IDS.map((id) => (
-        <div key={id}>
-          <WidgetRow id={id} s={s} zoned={zones.length > 0} />
-          <Versions id={id} s={s} zones={zones} />
-          {id === "unread" && <UnreadPicks />}
-        </div>
+    <>
+      <Group id="settings-taskbar-widgets">
+        <SearchBoxRow s={s} />
+        {PART_IDS.map((id) => (
+          <div key={id}>
+            <WidgetRow id={id} s={s} zoned={zones.length > 0} />
+            <Versions id={id} s={s} zones={zones} />
+            {id === "unread" && <UnreadPicks />}
+          </div>
+        ))}
+      </Group>
+      <WindowsButtons s={s} />
+    </>
+  );
+}
+
+/** After the widgets: Windows' own buttons, each added or removed as a widget is (Items adds them too, with Add Windows button). */
+function WindowsButtons({ s }: { s: Settings }) {
+  return (
+    <Group id="settings-taskbar-windows-buttons" title={t("Windows-Schaltflächen")}>
+      {SYS_IDS.filter((id) => id !== "searchbox").map((id) => (
+        <SysRow key={id} id={id} s={s} />
       ))}
     </Group>
   );
@@ -153,38 +193,74 @@ function WidgetRow({ id, s, zoned }: { id: PartId; s: Settings; zoned: boolean }
   const on = barWidgets(s.taskbar.zones).includes(id);
   return (
     <Row icon={SYMBOL[id]} label={t(partInfo[id].label)} hint={widgetNeeds(s, zoned)[id] || undefined}>
-      {on ? (
-        <button
-          aria-label={t("Entfernen")}
-          title={t("Entfernen")}
-          onClick={() => setTaskbar((cur) => ({ zones: removeWidget(cur.zones, id) }))}
-          className="pressable flex size-6 shrink-0 items-center justify-center rounded-full text-label-3 hover:bg-fill-2 hover:text-label-2"
-        >
-          <X size={12} weight="bold" />
-        </button>
-      ) : (
-        <Select<string>
-          width="shrink-0"
-          value=""
-          options={ZONES.map((z) => ({ value: z.zone, label: t(z.label) }))}
-          onChange={(to) => {
-            const z = ZONES.find((x) => x.zone === to);
-            if (z) setTaskbar((cur) => ({ zones: addWidget(cur.zones, id, z.zone) }));
-          }}
-          trigger={{
-            label: t("Hinzufügen"),
-            menuWidth: 160,
-            className: "pressable pressable-fill flex h-7 items-center gap-1.5 rounded-full bg-fill-2 px-2.5 text-footnote font-medium text-label",
-            content: (
-              <>
-                <Plus size={13} weight="bold" />
-                <span>{t("Hinzufügen")}</span>
-              </>
-            ),
-          }}
-        />
-      )}
+      <AddRemove id={id} on={on} />
     </Row>
+  );
+}
+
+/** The search box, first among the widgets: a widget on the bar, though stored as Windows' `sys:searchbox`; its face as the bar draws it. */
+function SearchBoxRow({ s }: { s: Settings }) {
+  const on = Object.values(s.taskbar.zones).some((items) => items.includes("sys:searchbox"));
+  const surface = usePreviewSurface(s);
+  return (
+    <div>
+      <Row icon={SYS_SYMBOL.searchbox} label={t(SYS_INFO.searchbox.label)} hint={t("Apps, Dateien, Rechnungen und Einstellungen, mit KI auf Wunsch")}>
+        <AddRemove id="sys:searchbox" on={on} />
+      </Row>
+      <div className="flex flex-wrap gap-3 px-3 pb-3">
+        <span aria-hidden dir="ltr" className="flex h-11 items-center rounded-[10px] px-2 material:rounded-[12px]" style={surface}>
+          <SearchBoxFace k={1} />
+        </span>
+      </div>
+      <Row icon="auto_awesome" label={t("Leuchtender Rand der Suche")}>
+        <Switch label={t("Leuchtender Rand der Suche")} checked={s.taskbar.searchGlow} onChange={(on) => setTaskbar({ searchGlow: on })} />
+      </Row>
+    </div>
+  );
+}
+
+/** One of Windows' buttons (model.ts SYS_IDS), as Items adds them: its name and its Remove button on the bar or its Add menu off it. */
+function SysRow({ id, s }: { id: SysId; s: Settings }) {
+  const item = `sys:${id}` as const;
+  return (
+    <Row icon={SYS_SYMBOL[id]} label={t(SYS_INFO[id].label)}>
+      <AddRemove id={item} on={Object.values(s.taskbar.zones).some((items) => items.includes(item))} />
+    </Row>
+  );
+}
+
+/** A row's Remove button while `id` is on the bar, its Add menu of the three zones otherwise. */
+function AddRemove({ id, on }: { id: Removable; on: boolean }) {
+  return on ? (
+    <button
+      aria-label={t("Entfernen")}
+      title={t("Entfernen")}
+      onClick={() => setTaskbar((cur) => ({ zones: removeWidget(cur.zones, id) }))}
+      className="pressable flex size-6 shrink-0 items-center justify-center rounded-full text-label-3 hover:bg-fill-2 hover:text-label-2"
+    >
+      <X size={12} weight="bold" />
+    </button>
+  ) : (
+    <Select<string>
+      width="shrink-0"
+      value=""
+      options={ZONES.map((z) => ({ value: z.zone, label: t(z.label) }))}
+      onChange={(to) => {
+        const z = ZONES.find((x) => x.zone === to);
+        if (z) setTaskbar((cur) => ({ zones: addWidget(cur.zones, id, z.zone) }));
+      }}
+      trigger={{
+        label: t("Hinzufügen"),
+        menuWidth: 160,
+        className: "pressable pressable-fill flex h-7 items-center gap-1.5 rounded-full bg-fill-2 px-2.5 text-footnote font-medium text-label",
+        content: (
+          <>
+            <Plus size={13} weight="bold" />
+            <span>{t("Hinzufügen")}</span>
+          </>
+        ),
+      }}
+    />
   );
 }
 
@@ -222,7 +298,7 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
     (e.currentTarget.parentElement?.children[j] as HTMLElement | undefined)?.focus();
     pick(j);
   };
-  return (
+  const radios = (
     <div role="radiogroup" aria-label={t("Version")} className="flex flex-wrap gap-3 px-3 pb-3">
       {choices.map((c, i) => (
         <button
@@ -244,6 +320,36 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
       ))}
     </div>
   );
+  return id === "crypto" ? (
+    <>
+      {radios}
+      <MarketOptions s={s} />
+    </>
+  ) : (
+    radios
+  );
+}
+
+/**
+ * Under the crypto widget's versions: the coin of the Coin version or the stock of the Stock version (both also in its row in Items),
+ * and the range every version's line and change span.
+ */
+function MarketOptions({ s }: { s: Settings }) {
+  const v = variantOf(s.taskbar.variants, "crypto");
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-3 pb-3">
+      {v === "coin" && <Select value={s.taskbar.coin} options={CRYPTO_COINS.map((c) => ({ value: c, label: c }))} onChange={(coin) => setTaskbar({ coin })} width="w-24" />}
+      {v === "stock" && <StockField value={s.taskbar.stock} />}
+      <Segmented
+        id="market-range"
+        label={t("Zeitspanne")}
+        size="sm"
+        value={s.taskbar.marketRange}
+        onChange={(marketRange) => setTaskbar({ marketRange })}
+        options={MARKET_RANGES.map((r) => ({ value: r, label: t(RANGE_LABEL[r]) }))}
+      />
+    </div>
+  );
 }
 
 /**
@@ -252,13 +358,17 @@ function Versions({ id, s, zones }: { id: PartId; s: Settings; zones: readonly s
  * the timer is SAMPLE_TIMER and the clocks show SAMPLE_AT, so the page never starts the audio capture, reads the real timer or ticks.
  * `idle` takes the downloads out of the sample, so Downloads draws its dimmed icon as the bar does with none.
  */
-function Preview({ id, choice, s, zones, idle }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[]; idle?: boolean }) {
-  const { taskbar, units, music } = s;
+/** A preview's ground: the bar's colour read through the ink's own tokens, Dark's surface under Liquid Glass +, so white text stays on dark. */
+function usePreviewSurface({ taskbar }: Settings): CSSProperties {
   const closed = useClosedInk(undefined);
   const supported = liveSupport.use()?.supported === true;
-  // The colour read through the ink's own tokens, as on the bar: Dark's surface under Liquid Glass +, so white text stays on dark.
   const ink = previewInk(barLook(taskbar, supported), taskbar.surface, closed, darkInk());
-  const surface: CSSProperties = { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
+  return { ...ink, background: taskbar.surface === "notch" ? "var(--notch-closed)" : "var(--color-notch)" };
+}
+
+function Preview({ id, choice, s, zones, idle }: { id: PartId; choice: WidgetChoice; s: Settings; zones: readonly string[]; idle?: boolean }) {
+  const { taskbar, units, music } = s;
+  const surface = usePreviewSurface(s);
   // The network's line draws download and upload, so its sample has them with NET off for the notch too.
   const feed = sampleFeed(choice.variant === "net" ? { ...s.closed.readings, net: true } : s.closed.readings);
   const { node, width } = widgetBody(id, {

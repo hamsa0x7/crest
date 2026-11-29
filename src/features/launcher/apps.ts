@@ -85,12 +85,22 @@ export function searchApps(apps: LauncherApp[], query: string, limit = 60): Laun
   const words = norm(query).split(/\s+/).filter(Boolean);
   const hits = apps.filter((a) => words.every((w) => norm(a.name).includes(w)));
   const rank = (a: LauncherApp) => (aiKey(a) ? 0 : 2) + (words.length && !norm(a.name).startsWith(words[0]) ? 1 : 0);
-  return hits
+  const ranked = hits
     .map((a, i) => ({ a, i }))
     .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
-    .slice(0, limit)
     .map((x) => x.a);
+  // Then by the words' first letters ("vsc" for Visual Studio Code), as a few letters typed in a hurry.
+  const typed = words.join("");
+  const byInitials = typed.length > 1 ? apps.filter((a) => !hits.includes(a) && initials(a.name).startsWith(typed)) : [];
+  return [...ranked, ...byInitials].slice(0, limit);
 }
+
+const initials = (name: string) =>
+  norm(name)
+    .split(/[\s\-_.]+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("");
 
 /** Saved favourites repaired: entries without a string id and name dropped, duplicates removed; anything else = never seeded (null). */
 export function normalizeFavorites(saved: unknown): Favorite[] | null {
@@ -119,3 +129,17 @@ export function moveFavorite(favorites: Favorite[], index: number, delta: number
 export function toggleFavorite(favorites: Favorite[], app: Favorite): Favorite[] {
   return favorites.some((f) => f.id === app.id) ? favorites.filter((f) => f.id !== app.id) : [...favorites, { id: app.id, name: app.name }];
 }
+
+/** The size of the Launcher's icons (`launcher.iconSize`, #87). */
+export type LauncherIconSize = "small" | "medium" | "large";
+
+const ICON_PX: Record<LauncherIconSize, number> = { small: 24, medium: 32, large: 44 };
+
+/** A saved icon size, medium for anything else. */
+export const normalizeIconSize = (raw: unknown): LauncherIconSize => (raw === "small" || raw === "large" ? raw : "medium");
+
+/** A Launcher cell: its icon and its width, CSS px. With the names, room for a short one under the icon; without, just around it. */
+export const launcherCell = (size: LauncherIconSize, names: boolean): { icon: number; width: number } => {
+  const icon = ICON_PX[size];
+  return { icon, width: icon + (names ? 44 : 20) };
+};

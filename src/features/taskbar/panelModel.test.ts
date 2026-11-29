@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, CRYPTO_SIZE, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool } from "./panelModel.ts";
+import { BAR_TOOLS, PANEL_TOOLS, PASSWORD_ROW, QUICK_PAGE_SIZE, QUICK_SIZE, quickChips, TRASH_ARM_MS, TRAY_SIZE, FOLDER_SIZE, folderCols, WIDGETS_SIZE, dragThreshold, dropSlot, fitPanel, gridSlot, opensInBar, pageAfter, panelKey, sameAnchor, sameContent, toolPanelSize, trashArmed, trashRest, withPanel, type PanelContent, CRYPTO_SIZE, DISKS_SIZE, CLOCK_CALENDAR, SEARCH_SIZE, fitClock, reportedTool, RECYCLE_SIZE, sysPanel, closes } from "./panelModel.ts";
 
 const tool = (id: string): PanelContent => ({ kind: "tool", tool: id });
 
@@ -201,7 +201,7 @@ test("the clock's panel has the notch send the calendar and the notices, as a to
   assert.equal(reportedTool({ kind: "clock" }), "calendar");
   assert.ok(BAR_TOOLS.includes(reportedTool({ kind: "clock" })!));
   assert.equal(reportedTool(tool("media")), "media");
-  for (const c of [{ kind: "tray" }, { kind: "apps" }, { kind: "quick" }, { kind: "disks" }, { kind: "search" }, { kind: "crypto" }] as PanelContent[]) assert.equal(reportedTool(c), null, c.kind);
+  for (const c of [{ kind: "tray" }, { kind: "apps" }, { kind: "quick" }, { kind: "disks" }, { kind: "search" }, { kind: "crypto" }, { kind: "recycle" }] as PanelContent[]) assert.equal(reportedTool(c), null, c.kind);
   assert.equal(reportedTool(undefined), null);
 });
 
@@ -227,7 +227,7 @@ test("the search box and the crypto widget open small panels of the bar's own, w
     assert.equal(sameContent(c, { kind: "tray" }), false, c.kind);
   }
   assert.equal(sameContent({ kind: "crypto" }, tool("trading")), false);
-  assert.deepEqual(SEARCH_SIZE, { w: 360, h: 80 });
+  assert.deepEqual(SEARCH_SIZE, { w: 400, h: 460 });
   assert.deepEqual(CRYPTO_SIZE, { w: 320, h: 196 });
 });
 
@@ -278,4 +278,28 @@ test("the rest takes its own time when asked, the trash's otherwise", () => {
   assert.equal(trashArmed(1000, 1500, 500), true);
   assert.equal(trashArmed(1000, 1000 + TRASH_ARM_MS), true);
   assert.equal(trashArmed(1000, 1000 + TRASH_ARM_MS - 1), false);
+});
+
+test("the bin's panel is its own content, at the size of its confirmation", () => {
+  assert.equal(panelKey({ kind: "recycle" }), "recycle");
+  assert.equal(sameContent({ kind: "recycle" }, { kind: "tray" }), false);
+  assert.deepEqual(RECYCLE_SIZE, { w: 340, h: 272 });
+});
+
+test("the Windows buttons that open a panel over the bar say which, so they read as expanded and switch in place", () => {
+  assert.equal(sysPanel("recycle"), "recycle");
+  assert.equal(sysPanel("searchbox"), "search");
+  for (const id of ["search", "taskview", "eject", "recent", "hotspot"] as const) assert.equal(sysPanel(id), null, id);
+});
+
+test("a click closes the panel only from the item it is open over: Device batteries moves Stato's quick panel over to itself", () => {
+  const quick: PanelContent = { kind: "quick" };
+  const stato = { x: 1700, w: 90 }, batteries = { x: 1500, w: 60 };
+  const open = { content: quick, anchor: stato };
+  assert.equal(closes(null, quick, stato), false);
+  assert.equal(closes(open, quick, stato), true);
+  // Stato a few px wider now (a new glyph), still over the same item.
+  assert.equal(closes(open, quick, { x: 1690, w: 104 }), true);
+  assert.equal(closes(open, quick, batteries), false);
+  assert.equal(closes(open, { kind: "tray" }, stato), false);
 });

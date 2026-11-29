@@ -25,6 +25,13 @@ export type SysItem = `sys:${SysId}`;
 /** The Recycle Bin button's name: a key for t() and its values; null, before the first count, reads as empty. */
 export const recycleName = (n: number | null): [string, Record<string, number>?] =>
   !n ? ["Papierkorb ist leer"] : n === 1 ? ["Papierkorb: 1 Element"] : ["Papierkorb: {n} Elemente", { n }];
+/** What the bin's panel says before its red button empties it: how many items go for good, one in the singular; null reads as empty. */
+export const emptyWarning = (n: number | null): [string, Record<string, number>?] =>
+  !n
+    ? ["Der Papierkorb ist leer"]
+    : n === 1
+      ? ["1 Element wird endgültig gelöscht. Das lässt sich nicht rückgängig machen."]
+      : ["{n} Elemente werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.", { n }];
 /** What the zones hold: Windows' Start button ("start"), the apps (pinned and open), the Crest button, the notification area ("tray"), Stato (network, volume and battery, "status"), the closed notch's parts as widgets, buttons that open a tool (`tool:<id>`) and Windows' own buttons (`sys:<id>`). */
 export type BarItem = "start" | "apps" | "crest" | "tray" | "status" | PartId | ToolItem | SysItem;
 /** The items every bar has: one missing from the zones is put back in its default place. The Crest button, the tray, Stato and the widgets can be taken off. */
@@ -52,6 +59,8 @@ export interface TaskbarSettings {
   enabled: boolean;
   /** Each bar slides off its screen while the window in front of its monitor touches it (autoHide.ts). */
   autoHide: boolean;
+  /** With autoHide, only the bar of the screen where the app in front is slides away; the others stay (Rust front.rs `may_slide`, #97). */
+  activeScreenOnly: boolean;
   zones: Record<Zone, BarItem[]>;
   height: number;
   iconSize: number;
@@ -87,6 +96,12 @@ export interface TaskbarSettings {
   windowCount: boolean;
   /** The wheel over the whole bar changes the volume: an app's own over its button, Windows' elsewhere (over Stato it always does). */
   wheelVolume: boolean;
+  /** The battery's percentage after it, in Stato and the Battery widget's Classic version. */
+  batteryPercent: boolean;
+  /** A shape other than Docked keeps its room in the work area all the same, its gaps included (bar.rs `strip`, #108). */
+  keepClear: boolean;
+  /** A faint glow of colour along the search panel's edge (window/SearchGlow.tsx). */
+  searchGlow: boolean;
   /** The other monitors get a bar too, as Windows' "Show my taskbar on all displays". */
   allScreens: boolean;
   /** Where an app's button shows with several bars: the bar of its window's monitor, that one and the main bar, or every bar. */
@@ -105,6 +120,10 @@ export interface TaskbarSettings {
   allDesktops: boolean;
   /** The crypto widget's coin, priced in the Depot's base currency. */
   coin: CryptoCoin;
+  /** Its stock in its Stock version, by its Yahoo Finance symbol (stockSymbol), priced in its own currency. */
+  stock: string;
+  /** What its line and its change span, in every version. */
+  marketRange: MarketRange;
   /** The apps the Unread widget counts, lower-case AppUserModelIDs in the order picked, three at most (unread.ts). */
   unread: string[];
   /** Folders of pinned apps; the apps stay in `pinned` (folderModel.ts). */
@@ -116,6 +135,17 @@ export const MARK_STYLES: readonly MarkStyle[] = ["dot", "large", "line"];
 /** The Start button's icons, the default first. */
 export type StartIcon = "windows" | "crest" | "dots" | "rocket" | "sparkle" | "star";
 export const START_ICONS: readonly StartIcon[] = ["windows", "crest", "dots", "rocket", "sparkle", "star"];
+/** A Yahoo Finance symbol as the crypto widget keeps it: trimmed, upper case, 1 to 15 of the letters, digits and marks its symbols use
+ *  ("AAPL", "VWCE.DE", "BRK-B", "^GSPC"), with a letter or digit among them (prices.rs `stock_url` asks the same); null otherwise. */
+export function stockSymbol(v: unknown): string | null {
+  const s = typeof v === "string" ? v.trim().toUpperCase() : "";
+  return /^[A-Z0-9.^=-]{1,15}$/.test(s) && /[A-Z0-9]/.test(s) ? s : null;
+}
+
+/** What the crypto widget's line and change span: today (a coin's last 24 hours, a stock's last session), a week, a month or a year. */
+export type MarketRange = "1d" | "1w" | "1m" | "1y";
+export const MARKET_RANGES: readonly MarketRange[] = ["1d", "1w", "1m", "1y"];
+
 /** The coins the crypto widget offers, Bitcoin first. */
 export const CRYPTO_COINS = ["BTC", "ETH", "SOL", "XRP", "BNB", "DOGE", "ADA", "LTC"] as const;
 export type CryptoCoin = (typeof CRYPTO_COINS)[number];
@@ -126,6 +156,7 @@ const APPS_ONS: AppsOn[] = ["own", "main", "all"];
 export const TASKBAR_DEFAULTS: TaskbarSettings = {
   enabled: false,
   autoHide: false,
+  activeScreenOnly: false,
   zones: { left: [], center: ["start", "apps"], right: ["weather", "tray", "status", "clock", "crest"] },
   height: 44,
   iconSize: 24,
@@ -151,6 +182,9 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   middleClick: "new",
   windowCount: false,
   wheelVolume: false,
+  batteryPercent: true,
+  keepClear: false,
+  searchGlow: true,
   allScreens: true,
   appsOn: "own",
   clockAll: false,
@@ -160,6 +194,8 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   startIcon: "windows",
   allDesktops: false,
   coin: "BTC",
+  stock: "AAPL",
+  marketRange: "1d",
   unread: [WHATSAPP],
   folders: [],
 };
@@ -198,7 +234,7 @@ export type WidgetVariants = {
   disk: "system" | "all" | "fullest";
   title: "text" | "play" | "cover" | "disc" | "track";
   processes: "cpu" | "ram";
-  battery: "ring" | "cells" | "gauge" | "dots";
+  battery: "ring" | "cells" | "gauge" | "dots" | "classic";
   mic: "mic" | "both";
   progress: "day" | "month" | "year";
   date: "fulldate" | "sheet" | "week";
@@ -210,6 +246,7 @@ export type WidgetVariants = {
   screentime: "total" | "apps" | "hourly";
   timeline: "fullday" | "ahead";
   wallpaper: "thumb" | "keys";
+  crypto: "coin" | "stock" | "portfolio";
 };
 export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVariants[K][] } = {
   weather: ["temp", "icon", "condition", "hours", "details", "forecast", "sun"],
@@ -219,7 +256,7 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   disk: ["system", "all", "fullest"],
   title: ["text", "play", "cover", "disc", "track"],
   processes: ["cpu", "ram"],
-  battery: ["ring", "cells", "gauge", "dots"],
+  battery: ["ring", "cells", "gauge", "dots", "classic"],
   mic: ["mic", "both"],
   progress: ["day", "month", "year"],
   date: ["fulldate", "sheet", "week"],
@@ -231,6 +268,7 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   screentime: ["total", "apps", "hourly"],
   timeline: ["fullday", "ahead"],
   wallpaper: ["thumb", "keys"],
+  crypto: ["coin", "stock", "portfolio"],
 };
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -257,6 +295,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
   return {
     enabled: s.enabled === true,
     autoHide: s.autoHide === true,
+    activeScreenOnly: s.activeScreenOnly === true,
     zones,
     height: within(s.height, HEIGHT, d.height),
     iconSize: within(s.iconSize, ICON, d.iconSize),
@@ -285,6 +324,9 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     middleClick: s.middleClick === "close" ? "close" : "new",
     windowCount: s.windowCount === true,
     wheelVolume: s.wheelVolume === true,
+    batteryPercent: s.batteryPercent !== false,
+    keepClear: s.keepClear === true,
+    searchGlow: s.searchGlow !== false,
     allScreens: s.allScreens !== false,
     appsOn: APPS_ONS.includes(s.appsOn as AppsOn) ? (s.appsOn as AppsOn) : d.appsOn,
     clockAll: s.clockAll === true,
@@ -294,6 +336,8 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     startIcon: START_ICONS.includes(s.startIcon as StartIcon) ? (s.startIcon as StartIcon) : d.startIcon,
     allDesktops: s.allDesktops === true,
     coin: CRYPTO_COINS.includes(s.coin as CryptoCoin) ? (s.coin as CryptoCoin) : d.coin,
+    stock: stockSymbol(s.stock) ?? d.stock,
+    marketRange: MARKET_RANGES.includes(s.marketRange as MarketRange) ? (s.marketRange as MarketRange) : d.marketRange,
     unread: normalizeUnread(s.unread, d.unread),
     folders: normalizeFolders(s.folders, pinned),
   };
@@ -312,6 +356,9 @@ function withItem(zones: Record<Zone, BarItem[]>, id: "tray" | "status"): Record
 
 /** Whether a zone holds the tray: what the notch sends Rust (`taskbar.trayOn`), on or off, so turning the bar off never stops the spy before Windows' taskbar is back. */
 export const trayOnBar = (zones: Record<Zone, BarItem[]>): boolean => ZONES.some((z) => zones[z].includes("tray"));
+
+/** Whether a zone holds the Battery widget: Stato and the bar's Hardware widget then leave their battery out, one on the bar is enough. */
+export const batteryOnBar = (zones: Record<Zone, BarItem[]>): boolean => ZONES.some((z) => zones[z].includes("battery"));
 
 /** Whether the spy that records the tray's icons runs: while the bar is on and a zone holds the tray; otherwise Explorer keeps the tray alone. */
 export const trayWanted = (t: TaskbarSettings): boolean => t.enabled && trayOnBar(t.zones);
@@ -529,9 +576,8 @@ export interface TrayIcon {
   tip: string;
   img: string | null;
 }
-/** The tray's icons, none while Crest's tray does not run; `yielded` when another program's tray has them. */
+/** The tray's icons, none while Crest's tray does not run. */
 export interface TrayState {
-  yielded: boolean;
   icons: TrayIcon[];
 }
 
@@ -663,7 +709,7 @@ export function clickAction(b: BarButton, mods: ClickMods = {}, o: { active?: nu
 
 /** A Windows key Rust sends the bar (keys.rs Key): Win+number with its modifiers, Win+T (by 1) and Win+Shift+T (by -1), Win+B. */
 export type BarKeyMods = "plain" | "shift" | "ctrl" | "ctrlShift" | "alt";
-export type BarKey = { kind: "number"; n: number; mods: BarKeyMods } | { kind: "apps"; by: 1 | -1 } | { kind: "tray" };
+export type BarKey = { kind: "number"; n: number; mods: BarKeyMods } | { kind: "apps"; by: 1 | -1 } | { kind: "tray" } | { kind: "search" };
 
 /** The button Win+n acts on, counting every button in the bar's order, those behind "…" too, as Windows counts its own; Win+0 is the tenth. */
 export const buttonAt = (buttons: BarButton[], n: number): BarButton | undefined => buttons[n - 1];

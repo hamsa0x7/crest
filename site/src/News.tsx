@@ -1,7 +1,8 @@
+import { DEMO_FULL } from "./demo";
 import { useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { ArrowUpRight } from "./icons";
-import { FILM, HAS_FILM, HIGHLIGHTS } from "./release";
+import { FILM, FILM_IS_NEW, HAS_FILM, HIGHLIGHTS } from "./release";
 import { Rise } from "./Sections";
 
 /**
@@ -30,7 +31,7 @@ export function Film() {
 }
 
 /** The latest release, one row per highlight: the title in its colour, what it does, and where the demo shows it. */
-export function Highlights({ base = "/try/" }: { base?: string }) {
+export function Highlights() {
   return (
     <ul className="highlights">
       {HIGHLIGHTS.map((h, i) => (
@@ -39,8 +40,12 @@ export function Highlights({ base = "/try/" }: { base?: string }) {
             <h3>{h.title}</h3>
             <div className="highlight-body">
               <p>{h.text}</p>
-              {h.demo !== false && (
-                <a className="textlink" href={`${base}#${h.chapter}`}>
+              {h.link ? (
+                <a className="textlink" href={h.link.href}>
+                  {h.link.label} <ArrowUpRight size={16} weight="bold" aria-hidden="true" />
+                </a>
+              ) : h.demo !== false && (
+                <a className="textlink" href={DEMO_FULL}>
                   Try it in the demo <ArrowUpRight size={16} weight="bold" aria-hidden="true" />
                 </a>
               )}
@@ -61,7 +66,7 @@ export function News({ release }: { release: string }) {
           <a className="textlink" href="/whats-new/">Every change, version by version <ArrowUpRight size={18} weight="bold" aria-hidden="true" /></a>
         </Rise>
       </div>
-      <Film />
+      {FILM_IS_NEW && <Film />}
       <Highlights />
     </section>
   );

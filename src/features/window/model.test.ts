@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { altGrRisk } from "./hotkeys.ts";
-import { MAX_APP_RULES, MAX_TOOL_HOTKEYS, WINDOW_DEFAULTS, addRule, cycle, exeName, newRule, normalizeWindow, ruleKey, stripScroll } from "./model.ts";
+import { MAX_APP_RULES, MAX_TOOL_HOTKEYS, WINDOW_DEFAULTS, addRule, cycle, exeName, newRule, normalizeWindow, ruleKey, startTool, stripScroll } from "./model.ts";
 
 test("without a saved group the rules follow the old visibility setting", () => {
   assert.deepEqual(normalizeWindow(undefined).rules, WINDOW_DEFAULTS.rules);
@@ -10,6 +10,13 @@ test("without a saved group the rules follow the old visibility setting", () => 
   assert.equal(WINDOW_DEFAULTS.rules.background, true);
   // Once saved, the old setting no longer matters.
   assert.equal(normalizeWindow({ rules: { borderless: "line" } }, "hide-fullscreen").rules.borderless, "line");
+});
+
+test("Crest stays on top unless Behind other windows is switched on", () => {
+  assert.equal(normalizeWindow(undefined).behind, false);
+  assert.equal(normalizeWindow({}).behind, false);
+  assert.equal(normalizeWindow({ behind: true }).behind, true);
+  assert.equal(normalizeWindow({ behind: "yes" }).behind, false);
 });
 
 test("broken values fall back, valid ones stay", () => {
@@ -41,14 +48,23 @@ test("the tool bar stays at the bottom with its background unless saved otherwis
   assert.equal(normalizeWindow(undefined).toolBarFill, true);
 });
 
+test("the selected tool's name shows unless saved off, also in settings saved before the switch", () => {
+  assert.equal(WINDOW_DEFAULTS.toolNames, true);
+  assert.equal(normalizeWindow({}).toolNames, true);
+  assert.equal(normalizeWindow({ toolNames: false }).toolNames, false);
+  assert.equal(normalizeWindow({ toolNames: "no" }).toolNames, true);
+});
+
 test("hotkeys: missing open takes the default, an empty one stays unset, invalid ones are dropped", () => {
   assert.equal(normalizeWindow({}).hotkeys.open, "Ctrl+Alt+Space");
   assert.equal(normalizeWindow({ hotkeys: { open: "" } }).hotkeys.open, "");
-  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "Ctrl+Alt+KeyM" });
+  assert.deepEqual(normalizeWindow({ hotkeys: { open: "KeyK", hide: "ctrl+alt+KeyH", resize: "Alt+Arrows" } }).hotkeys, { open: "", hide: "Ctrl+Alt+KeyH", resize: "", find: "Ctrl+Alt+Shift+KeyF", mic: "", search: "" });
+  // The bar search key starts unset: Alt+Space is Windows window menu and PowerToys Run, so it is asked for, never taken.
+  assert.equal(normalizeWindow({}).hotkeys.search, "");
+  assert.equal(normalizeWindow({ hotkeys: { search: "alt+Space" } }).hotkeys.search, "Alt+Space");
   assert.equal(normalizeWindow({ hotkeys: { find: "" } }).hotkeys.find, "");
   // The microphone mute starts unset, keeps a good combination and drops a bare letter.
-  assert.equal(normalizeWindow({}).hotkeys.mic, "Ctrl+Alt+KeyM");
-  assert.equal(normalizeWindow({ hotkeys: { mic: "" } }).hotkeys.mic, "");
+  assert.equal(normalizeWindow({}).hotkeys.mic, "");
   assert.equal(normalizeWindow({ hotkeys: { mic: "alt+shift+KeyM" } }).hotkeys.mic, "Alt+Shift+KeyM");
   assert.equal(normalizeWindow({ hotkeys: { mic: "KeyM" } }).hotkeys.mic, "");
 });
@@ -107,4 +123,24 @@ test("a strip leaves the wheel alone when nothing is hidden or the wheel already
   assert.equal(stripScroll(0, 100, 1, false), 0);
   assert.equal(stripScroll(120, 30, 240, false), 0);
   assert.equal(stripScroll(0, 0, 240, false), 0);
+});
+
+test("the notch opens on the live activity, the tool open last or a tool of the user's choosing (#87)", () => {
+  assert.equal(normalizeWindow({}).openOn, "live");
+  assert.equal(normalizeWindow({ openOn: "last" }).openOn, "last");
+  assert.equal(normalizeWindow({ openOn: "timer" }).openOn, "timer");
+  assert.equal(normalizeWindow({ openOn: "plugin:my_tool" }).openOn, "plugin:my_tool");
+  for (const bad of ["../x", "", 5, null, "a".repeat(65)]) assert.equal(normalizeWindow({ openOn: bad }).openOn, "live");
+  const tools = ["media", "timer", "notes"];
+  // Live: the activity's tool (the song's), unless the notch reopens right after closing; nothing live keeps the last tool.
+  assert.equal(startTool("live", "media", tools, false), "media");
+  assert.equal(startTool("live", "media", tools, true), null);
+  assert.equal(startTool("live", null, tools, false), null);
+  // The last tool: never moved.
+  assert.equal(startTool("last", "media", tools, false), null);
+  // A chosen tool, whatever plays, and every time: also within the minute that otherwise resumes where the notch was.
+  assert.equal(startTool("timer", "media", tools, false), "timer");
+  assert.equal(startTool("timer", "media", tools, true), "timer");
+  // A chosen tool no longer in the tool bar: as live.
+  assert.equal(startTool("weather", "media", tools, false), "media");
 });

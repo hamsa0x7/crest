@@ -8,7 +8,7 @@ import { tabs } from "../../notch/tabs";
 import { EdgeSettings } from "../../notch/EdgeSettings";
 import { settings, updateSettings } from "../../settings/store";
 import { Button, Group, StyleCards } from "../../ui/controls";
-import { ClosedStyle, OpenRows, ShortcutRow } from "../settings/SettingsView";
+import { ClosedStyle, CountRow, OpenRows, ShortcutRow } from "../settings/SettingsView";
 import { applyPreset, matchPreset, type PresetFields, type PresetId } from "./presets";
 
 const STEPS = 3;
@@ -36,9 +36,9 @@ export function SetupView() {
           <motion.div
             key={state.step}
             className="absolute inset-0 flex flex-col gap-3 overflow-y-auto pb-2 [scrollbar-width:none]"
-            initial={{ opacity: 0, filter: "blur(4px)" }}
-            animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-            exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: content.enter }}
+            exit={{ opacity: 0, transition: content.exit }}
           >
             {state.step === 0 && <PresetStep preset={state.preset} original={state.original} onPick={(preset) => set({ preset })} />}
             {state.step === 1 && (
@@ -141,6 +141,9 @@ function PresetStep({ preset, original, onPick }: { preset: PresetId; original: 
           })}
         </div>
       )}
+      <Group>
+        <CountRow />
+      </Group>
     </>
   );
 }

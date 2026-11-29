@@ -57,6 +57,8 @@ interface Props {
   weatherDrips?: boolean;
   isPrecipitating?: boolean;
   precipType?: "rain" | "snow";
+  /** The closed fill instead of the closed notch's: the line's own colour (collapsed.ts lineFill). */
+  fill?: string;
   children?: ReactNode;
 }
 
@@ -108,6 +110,7 @@ export function NotchShape({
   weatherDrips = true,
   isPrecipitating = false,
   precipType = "rain",
+  fill,
   children,
 }: Props) {
   const fallbackTop = useMotionValue(0);
@@ -119,7 +122,7 @@ export function NotchShape({
 
   const rimStops = getRimStops(rimPreset, rimCustomStart, rimCustomEnd);
   
-  const baseShape = elevated ? "var(--color-notch)" : "var(--notch-closed)";
+  const baseShape = elevated ? "var(--color-notch)" : (fill ?? "var(--notch-closed)");
   const shapeColor = getFrostedShapeColor(baseShape, frostedGlass, glassOpacity);
 
   const fallbackStretchOffset = useMotionValue(0);

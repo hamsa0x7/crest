@@ -8,6 +8,7 @@ mod backup;
 mod banners;
 #[cfg(windows)]
 mod brightness;
+mod browser_search;
 mod calendar;
 #[cfg(windows)]
 mod camera;
@@ -16,6 +17,7 @@ mod capture;
 mod clipboard;
 #[cfg(windows)]
 mod controls;
+mod count;
 #[cfg(windows)]
 mod quick;
 pub mod convert;
@@ -29,6 +31,8 @@ mod display;
 mod downloads;
 #[cfg(windows)]
 mod drop;
+#[cfg(windows)]
+mod file_search;
 #[cfg(windows)]
 mod fps;
 mod github;
@@ -59,6 +63,8 @@ mod notify_wire;
 mod osd;
 mod picker;
 mod plugins;
+#[cfg(windows)]
+mod pomelo_engine;
 pub mod portable;
 mod ports;
 #[cfg(windows)]
@@ -66,6 +72,7 @@ mod power;
 #[cfg(windows)]
 mod privacy;
 mod phone_share;
+mod qr;
 mod romanize;
 mod screentime;
 mod standby;
@@ -106,6 +113,18 @@ pub use custom_commands::{lyrics_window, pip, youtube, ytdlp};
 mod macos;
 #[cfg(target_os = "macos")]
 use macos::{audio, media, mirror};
+// Linux (src/linux/): the same stand-ins, until each tool has its own version there.
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::{audio, media, mirror};
+// The shared code calls whichever of the two this build has.
+#[cfg(target_os = "macos")]
+use macos as native;
+#[cfg(target_os = "linux")]
+use linux as native;
+#[cfg(target_os = "linux")]
+pub use linux::prefer_x11;
 
 use std::sync::Mutex;
 
@@ -194,11 +213,12 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
     "convert_probe", "file_preview", "open_path", "copy_files", "shelf_drag_out", "clipboard_paste_files", "shelf_clipboard_text",
+    "search_files", "search_file_thumb",
     "phone_share_start", "phone_share_stop", "portfolio_prices",
     "media_get", "media_control", "media_open_source", "media_sources", "mixer_list", "volume_get", "mixer_set", "volume_set",
     "lyrics_romanize", "translate_file",
     "audio_outputs", "audio_set_output", "brightness_get", "brightness_set", "focus_get", "focus_set", "quick_get", "quick_radio",
-    "quick_dark", "mic_mute", "quick_power", "web_search",
+    "quick_dark", "mic_mute", "quick_power", "web_search", "web_search_browser",
     "taskbar_wifi_scan", "taskbar_wifi_allow", "taskbar_wifi_focus", "taskbar_wifi_connect", "taskbar_wifi_disconnect", "taskbar_bt_devices",
     "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_app_volume",
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
@@ -206,6 +226,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set",
     "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
+    "clipboard_read", "clipboard_open_qr",
     "ai_chat", "ai_cancel", "launcher_apps", "launcher_add_file",
     "capture_list", "capture_details", "capture_start", "capture_stop", "capture_pause", "capture_state", "capture_delete",
     "screentime_days", "wallpaper_current", "wallpaper_list", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
@@ -260,17 +281,38 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
         if ok { Ok(()) } else { Err("open-failed".into()) }
     }
     #[cfg(not(windows))]
-    opener().arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    {
+        let mut opener = opener();
+        opener.arg(url);
+        spawn_and_reap(opener).map_err(|e| e.to_string())
+    }
+}
+
+/// Starts a program and lets it go. A thread waits for it, because a child that is dropped without a wait stays a zombie until
+/// Crest exits: every link or folder opened would leave one.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn spawn_and_reap(mut command: std::process::Command) -> std::io::Result<()> {
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// Opens files and folders: Explorer on Windows, by its full path, since a bare "explorer" is looked up next
-/// to crest.exe first, and a portable copy's folder may be one other users can write to. `open` on a Mac.
+/// to crest.exe first, and a portable copy's folder may be one other users can write to. `open` on a Mac, `xdg-open` on Linux (where
+/// `open` is a different program: the virtual-terminal tool).
 pub(crate) fn opener() -> std::process::Command {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         std::process::Command::new(std::path::Path::new(&root).join("explorer.exe"))
-    } else {
+    } else if cfg!(target_os = "macos") {
         std::process::Command::new("open")
+    } else {
+        let mut open = std::process::Command::new("xdg-open");
+        #[cfg(target_os = "linux")]
+        linux::own_environment_out(&mut open);
+        open
     }
 }
 
@@ -314,14 +356,22 @@ pub fn restore_banners() {
 
 pub fn run() {
     let builder = tauri::Builder::default()
-        // A second launch doesn't open a second notch; it opens the settings of this one.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::second_launch(app)));
+        // A second launch doesn't open a second notch; it opens the settings of this one, or hands over its crest:// link.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _| {
+            #[cfg(windows)]
+            if pomelo_engine::link::handle(app, _args) {
+                return;
+            }
+            shell::second_launch(app)
+        }));
     // The Store build starts with Windows through its package (startup.rs) and only the Store may update it.
     #[cfg(not(feature = "store"))]
     let builder = builder
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         // Updates: signed installers from GitHub, only on click in the settings.
         .plugin(tauri_plugin_updater::Builder::new().build());
+    #[cfg(all(windows, not(feature = "store")))]
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(windows)]
     let builder = builder
         .manage(mixer::MixerState::default())
@@ -382,6 +432,8 @@ pub fn run() {
             clipboard::clipboard_delete,
             clipboard::clipboard_clear,
             clipboard::clipboard_preview,
+            clipboard::clipboard_read,
+            clipboard::clipboard_open_qr,
             clipboard::clipboard_paste_files,
             clipboard::clipboard_text,
             keyboard_focus,
@@ -393,6 +445,7 @@ pub fn run() {
             trading::portfolio_fetch,
             trading::portfolio_prices,
             trading::portfolio_coin,
+            trading::portfolio_stock,
             trading::portfolio_record,
             trading::portfolio_forget,
             usage::usage_fetch,
@@ -416,6 +469,10 @@ pub fn run() {
             convert::open_path,
             convert::copy_files,
             convert::file_preview,
+            #[cfg(windows)]
+            file_search::search_files,
+            #[cfg(windows)]
+            file_search::search_file_thumb,
             downloads::downloads_configure,
             display::display_monitors,
             display::display_apply,
@@ -453,6 +510,10 @@ pub fn run() {
             mixer::mixer_set,
             #[cfg(windows)]
             mixer::media_open_source,
+            #[cfg(target_os = "linux")]
+            linux::mixer::mixer_list,
+            #[cfg(target_os = "linux")]
+            linux::mixer::mixer_set,
             tray_texts,
             #[cfg(windows)]
             controls::focus_get,
@@ -514,11 +575,13 @@ pub fn run() {
             autostart_set,
             app_quit,
             build_info,
+            count::daily_count,
             diagnostics_info,
             open_sponsors,
             open_store_review,
             web_search,
             search_suggestions,
+            browser_search::web_search_browser,
             open_bug_report,
             #[cfg(windows)]
             brightness::brightness_get,
@@ -544,22 +607,57 @@ pub fn run() {
             macos::quick::quick_dark,
             #[cfg(target_os = "macos")]
             macos::quick::quick_power,
-            #[cfg(target_os = "macos")]
-            macos::memory_low,
-            #[cfg(target_os = "macos")]
-            macos::status_configure,
-            #[cfg(target_os = "macos")]
-            macos::privacy_state,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::memory_low,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::status_configure,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::privacy_state,
             translate::translate_status,
             translate::translate_download,
             translate::translate_remove,
             translate::translate_file,
+            #[cfg(windows)]
+            pomelo_engine::files_engine_status,
+            #[cfg(windows)]
+            pomelo_engine::files_engine_download,
+            #[cfg(windows)]
+            pomelo_engine::files_engine_remove,
+            #[cfg(windows)]
+            pomelo_engine::files_catalog,
+            #[cfg(windows)]
+            pomelo_engine::files_run,
+            #[cfg(windows)]
+            pomelo_engine::files_cancel,
+            #[cfg(windows)]
+            pomelo_engine::files_license,
+            #[cfg(windows)]
+            pomelo_engine::files_pick_folder,
+            #[cfg(windows)]
+            pomelo_engine::files_buy,
+            #[cfg(windows)]
+            pomelo_engine::files_engine_download_cancel,
+            #[cfg(windows)]
+            pomelo_engine::files_page,
+            #[cfg(windows)]
+            pomelo_engine::link::files_link_key,
+            #[cfg(windows)]
+            pomelo_engine::wheel::pomelo_wheel_set,
+            #[cfg(windows)]
+            pomelo_engine::wheel::pomelo_wheel_state,
+            #[cfg(windows)]
+            pomelo_engine::wheel::pomelo_wheel_open,
+            #[cfg(windows)]
+            pomelo_engine::wheel::pomelo_store_installed,
+            #[cfg(windows)]
+            pomelo_engine::wheel::pomelo_settings,
             phone_share::phone_share_start,
             phone_share::phone_share_stop,
             timer_window::timer_window_open,
             timer_window::timer_window_close,
             settings_window::settings_window_open,
             settings_window::settings_window_section,
+            settings_window::settings_window_query,
             settings_window::settings_window_background,
             shell::notch_open,
             #[cfg(windows)]
@@ -805,14 +903,14 @@ pub fn run() {
             capture::glass_live::glass_live_start,
             #[cfg(windows)]
             capture::glass_live::glass_live_stop,
-            #[cfg(target_os = "macos")]
-            macos::glass_live_supported,
-            #[cfg(target_os = "macos")]
-            macos::glass_live_exclude,
-            #[cfg(target_os = "macos")]
-            macos::glass_live_start,
-            #[cfg(target_os = "macos")]
-            macos::glass_live_stop,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::glass_live_supported,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::glass_live_exclude,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::glass_live_start,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::glass_live_stop,
             #[cfg(target_os = "macos")]
             macos::colour::colour_pick,
             wallpaper::wallpaper_current,
@@ -877,18 +975,39 @@ pub fn run() {
             let window = portable::create_window(app)?;
             // Setup runs on the main thread, so this is in place before the first show.
             #[cfg(windows)]
-            display::keep_out_of_alt_tab(&window);
+            {
+                display::keep_out_of_alt_tab(&window);
+                display::keep_below(&window);
+            }
             display::place(&window, &app.state::<display::DisplayState>())?;
+            // Before show(): a window that is shown first takes the keyboard, and then has to be unmapped to give it up.
+            #[cfg(target_os = "linux")]
+            linux::refuse_keyboard(&window);
             window.show()?;
-            #[cfg(target_os = "macos")]
-            macos::raise(&window);
+            // On every workspace, like the Mac's CanJoinAllSpaces.
+            #[cfg(target_os = "linux")]
+            window.set_visible_on_all_workspaces(true)?;
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            native::raise(&window);
             // Only after show(): this fails on a window that was never shown.
+            #[cfg(not(target_os = "linux"))]
             window.set_ignore_cursor_events(true)?;
+            // Nothing takes the pointer until the page reports its zone (linux/input.rs).
+            #[cfg(target_os = "linux")]
+            {
+                linux::input::install(&window);
+                linux::clipboard::install();
+                linux::input::apply(&window, Some(Vec::new()));
+            }
             #[cfg(windows)]
             drop::install(&window);
             #[cfg(windows)]
             camera::install(&window);
+            #[cfg(not(target_os = "linux"))]
             hit_test::spawn(app.handle().clone(), window.clone());
+            // Started by a crest:// link.
+            #[cfg(windows)]
+            pomelo_engine::link::handle(app.handle(), std::env::args().skip(1));
             #[cfg(windows)]
             display::spawn(app.handle().clone(), window);
             mirror::spawn(app.handle().clone());
@@ -983,11 +1102,11 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
 }
 
 /// The same on a Mac, with the frontmost app's process id in place of the foreground window.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[tauri::command]
 fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusState>) {
     let own = std::process::id() as isize;
-    let foreground = macos::frontmost_pid() as isize;
+    let foreground = native::frontmost_pid() as isize;
     let mut previous = state.0.lock().unwrap();
 
     if focus {
@@ -996,8 +1115,17 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
         } else if settings_window::focused() {
             *previous = SETTINGS_KEYBOARD;
         }
+        #[cfg(target_os = "linux")]
+        linux::take_keyboard(&window);
         let _ = window.set_focus();
         return;
+    }
+    #[cfg(target_os = "linux")]
+    if linux::give_keyboard_back(&window) {
+        // Mapped again, the window is where the compositor chose: back to its place, on every workspace, on top.
+        let _ = display::place(&window, &window.app_handle().state::<display::DisplayState>());
+        let _ = window.set_visible_on_all_workspaces(true);
+        native::raise(&window);
     }
     if foreground == own {
         match std::mem::take(&mut *previous) {
@@ -1008,7 +1136,7 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
                 }
             }
             pid => {
-                macos::activate_pid(pid as i32);
+                native::activate_pid(pid as i32);
             }
         }
     }
@@ -1016,7 +1144,7 @@ fn keyboard_focus(focus: bool, window: WebviewWindow, state: State<'_, FocusStat
 }
 
 /// On a Mac, FocusState's value when Crest's own settings window had the keyboard (a process id cannot name a window).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const SETTINGS_KEYBOARD: isize = -1;
 
 /// A paste from the clipboard history (clipboard.rs): gives the keyboard back to the app that had it before the notch
@@ -1029,10 +1157,10 @@ pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
 }
 
 /// The same on a Mac, with the app's process id.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn return_keyboard(app: &AppHandle) -> Option<isize> {
     let previous = std::mem::take(&mut *app.state::<FocusState>().0.lock().unwrap());
-    (previous > 0 && macos::activate_pid(previous as i32)).then_some(previous)
+    (previous > 0 && native::activate_pid(previous as i32)).then_some(previous)
 }
 
 /// The settings window opens: the notch closing behind it must not give the keyboard to the app it had before.
@@ -1055,9 +1183,10 @@ fn remember_foreground(window: &WebviewWindow) {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn remember_foreground(window: &WebviewWindow) {
-    let foreground = macos::frontmost_pid() as isize;
+    let foreground = native::frontmost_pid() as isize;
     let state = window.state::<FocusState>();
     let mut previous = state.0.lock().unwrap();
     if foreground != std::process::id() as isize {
@@ -1437,6 +1566,7 @@ mod tests {
         // The bar's Converter and Calculator read the public reference rates themselves; the crypto widget's coin is the notch's.
         assert!(ok("taskbar", "portfolio_prices") && ok("taskbar-1", "portfolio_prices"));
         assert!(!ok("taskbar", "portfolio_coin") && ok("notch", "portfolio_coin"));
+        assert!(!ok("taskbar", "portfolio_stock") && ok("notch", "portfolio_stock"));
         // The bar's Depot asks which keys are stored, reads the accounts with them and records its history, as the notch's does. It
         // never stores, reads or forgets a key: that is the settings' (secret_set, portfolio_forget), and the Vault's secrets stay
         // the notch's alone.
@@ -1446,7 +1576,7 @@ mod tests {
         // The bar's Agents lists the sessions, its Colour picks from the screen with the bar's window as the loupe's owner.
         assert!(ok("taskbar", "agents_list") && ok("taskbar", "colour_pick"));
         // Its Clipboard reads the history, copies, pastes and deletes from it; what the history records stays the notch's to set.
-        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear"].iter().all(|c| ok("taskbar", c)));
+        assert!(["clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear", "clipboard_read", "clipboard_open_qr"].iter().all(|c| ok("taskbar", c)));
         assert!(!ok("taskbar", "clipboard_mode"));
         // Its Ask streams its own conversation and stops it.
         assert!(ok("taskbar", "ai_chat") && ok("taskbar", "ai_cancel"));

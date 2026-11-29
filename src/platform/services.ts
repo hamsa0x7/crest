@@ -1,10 +1,11 @@
 import { askNotch } from "../lib/tauriTransport";
 import { isNotchWindow, isTaskbarWindow } from "../lib/windowKind";
 import { invoke } from "@tauri-apps/api/core";
+import type { WheelState } from "../features/pomelo/model";
 import { Channel } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { isMac, isNative } from "./native";
+import { noWinApis, isNative } from "./native";
 import type { BluetoothEvent, DisplayEvent, FocusEvent, LevelEvent, LockEvent, MicEvent, ModeEvent, OutputEvent, PowerState } from "../notch/row/status";
 import type { LaunchPlan, ShellInfo } from "../features/terminal/shell";
 import type { TokenReport } from "../features/usage/tokens";
@@ -23,6 +24,7 @@ import type { BtDevice, WifiList } from "../features/taskbar/quickPages";
 import type { BarSeen } from "../features/taskbar/widgets";
 import type { Favorite } from "../features/launcher/apps";
 import type { WallFit, WallSource } from "../features/wallpapers/model";
+import type { License, Op, RunLine } from "../features/files/model";
 import { COLLECTION } from "../features/wallpapers/collection";
 import bundledChangelog from "../changelog.json";
 import { demo, photo, sample, sampleAvatar, screenshot, showcaseCall, showcaseFileSizes } from "../dev/showcase-data";
@@ -334,12 +336,17 @@ export function openSponsors() {
   else window.open("https://github.com/hamsa0x7", "_blank", "noopener");
 }
 
-/** GitHub's bug report form, with Cupcake's version filled in (src-tauri lib.rs). */
 /** Overview's search line: the results in the default browser (lib.rs `web_search`, which builds the address). Not in the browser demo. */
 export function webSearch(engine: string, query: string): Promise<void> {
   return isNative ? invoke("web_search", { engine, query }) : Promise.resolve();
 }
 
+/** The bar's search: the default browser searches with its own engine, `fallback`'s address where it cannot (browser_search.rs). */
+export function webSearchBrowser(query: string, fallback: string): Promise<void> {
+  return isNative ? invoke("web_search_browser", { query, fallback }) : Promise.resolve();
+}
+
+/** GitHub's bug report form, with Cupcake's version filled in (src-tauri lib.rs). */
 export function openBugReport() {
   if (isNative) void invoke("open_bug_report");
   else window.open("https://github.com/hamsa0x7/cupcake/issues/new", "_blank", "noopener");
@@ -381,6 +388,9 @@ let buildInfo: Promise<BuildInfo> | undefined;
 export const build = {
   info: (): Promise<BuildInfo> => (buildInfo ??= isNative ? invoke<BuildInfo>("build_info") : Promise.resolve({ store: false, taskbar: false })),
 };
+
+/** The anonymous daily count (src-tauri count.rs): true once crestisland.app counted this install today. */
+export const dailyCount = (): Promise<boolean> => (isNative ? invoke<boolean>("daily_count") : Promise.resolve(false));
 
 export interface SystemDiagnostics {
   os: string | null;
@@ -571,6 +581,8 @@ export const display = {
     line?: number;
     along?: number;
     depth?: number;
+    /** "Behind other windows" (display.rs `rests_below`). */
+    behind?: boolean;
   }) => {
     if (isNative) void invoke("display_apply", { config });
   },
@@ -603,7 +615,7 @@ export const display = {
    * taking the focus or the pointer; false hides it again. Nothing happens while the window shows anyway.
    */
   alert: (on: boolean) => {
-    if (isNative && !isMac) void invoke("display_alert", { on }).catch(() => {});
+    if (isNative && !noWinApis) void invoke("display_alert", { on }).catch(() => {});
   },
   /** true while an app covers the notch's monitor in fullscreen. */
   onFullscreen: (handler: (on: boolean) => void): (() => void) => {
@@ -1010,9 +1022,11 @@ export interface QuickState {
   dark: boolean;
   /** The default microphone is muted; null when the PC has no microphone (mic.rs). */
   micMuted: boolean | null;
+  /** Hibernation is on in Windows, so Overview shows its button (#103); always false on a Mac. */
+  hibernate: boolean;
 }
-export type PowerAction = "lock" | "sleep" | "restart" | "shutdown";
-const mockQuick: QuickState = { wifi: true, bluetooth: true, dark: true, micMuted: false };
+export type PowerAction = "lock" | "sleep" | "hibernate" | "restart" | "shutdown";
+const mockQuick: QuickState = { wifi: true, bluetooth: true, dark: true, micMuted: false, hibernate: true };
 /** The quick panel's Wi-Fi page in the dev server: one network of each kind. */
 const SAMPLE_WIFI: WifiList = {
   state: "allowed",
@@ -1458,6 +1472,29 @@ export const launcher = {
   },
 };
 
+/** A file or folder Windows' index found for the bar's search (src-tauri/src/file_search.rs). */
+export interface FoundFile {
+  path: string;
+  name: string;
+  folder: boolean;
+}
+
+const mockFileNames = ["Holiday 2025.mp4", "Holiday in Lisbon.jpg", "holiday-photos", "Holiday budget.xlsx", "Notes.txt", "Report.pdf"];
+
+/** Files by name from Windows' index and their pictures, for the bar's search. None on the Mac; a few made-up ones in the browser. */
+export const fileSearch = {
+  find: (query: string, limit = 12): Promise<FoundFile[]> =>
+    isNative
+      ? invoke<FoundFile[]>("search_files", { query, limit }).catch(() => [])
+      : Promise.resolve(
+          query.trim()
+            ? mockFileNames.filter((n) => n.toLowerCase().includes(query.trim().toLowerCase())).map((name) => ({ path: `C:\\Users\\demo\\Documents\\${name}`, name, folder: !name.includes(".") }))
+            : [],
+        ),
+  /** A photo's or a video's thumbnail, else the item's icon, `size` px square at most, as a PNG data URL. */
+  thumb: (path: string, size: number): Promise<string | null> => (isNative ? invoke<string | null>("search_file_thumb", { path, size }).catch(() => null) : Promise.resolve(null)),
+};
+
 // ---------- Taskbar ----------
 
 /** Windows' pins as `taskbar.windowsPins` reads them (src-tauri/src/taskbar/pins.rs `WindowsPins`). */
@@ -1469,7 +1506,7 @@ export interface WindowsPins {
 }
 
 /** Where the bar's Windows keys stand (taskbar/keys.rs). */
-export type KeysStatus = "off" | "busy" | "on" | "partial" | "held" | "failed";
+export type KeysStatus = "off" | "busy" | "on" | "partial" | "held" | "later" | "failed";
 /** What the Recycle Bin holds, by Windows' count (taskbar/recycle.rs). */
 export type RecycleBin = { items: number; bytes: number };
 
@@ -1488,7 +1525,8 @@ export type Hotspot = { state: "on" | "off" | "turning" | "offline" | "policy" |
  */
 export const taskbar = {
   /** On or off, `height` CSS px tall, docked to the screen's edge (no gaps) or not, on the bottom or the top edge. The notch only. */
-  apply: (enabled: boolean, height: number, docked: boolean, edge: "bottom" | "top"): Promise<void> => (isNative ? invoke("taskbar_apply", { enabled, height, docked, edge }) : Promise.resolve()),
+  apply: (enabled: boolean, height: number, docked: boolean, edge: "bottom" | "top", keepClear = false): Promise<void> =>
+    isNative ? invoke("taskbar_apply", { enabled, height, docked, edge, keepClear }) : Promise.resolve(),
   /** The Start entries pinned on Windows' taskbar, in Windows' order; empty when none is pinned or none can be read, an error only when the Start list cannot be read. The notch and the settings only. */
   importPins: (): Promise<Favorite[]> => (isNative ? invoke<Favorite[]>("taskbar_import_pins") : Promise.resolve([])),
   /** The ids to remember (those pinned on Windows' taskbar now, then those the read missed but kept), the apps pinned there and the ids unpinned since `last` (the `now` of the answer before; null the first time, which changes nothing); `ok` false with all else empty when that cannot be read, and nothing is to change. The notch only. */
@@ -1538,8 +1576,8 @@ export const taskbar = {
   keepPins: (ids: string[]): Promise<void> => (isNative ? invoke("taskbar_own_pins_keep", { ids }) : Promise.resolve()),
   /** The preview card's live thumbnails in its slots (CSS px of this page), each call the whole set: `[]` takes them all away. Each answer is where that thumbnail shows, or null where none does (in the browser, always). */
   preview: (slots: { id: number; x: number; y: number; w: number; h: number }[]): Promise<({ x: number; y: number; w: number; h: number } | null)[]> => (isNative ? invoke("taskbar_preview", { slots }) : Promise.resolve(slots.map(() => null))),
-  /** The bar's Windows keys wanted or not (keysWanted); Rust writes Explorer's value, restarts Explorer when needed and answers the status. The notch only. */
-  keys: (on: boolean): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys", { on }) : Promise.resolve("off")),
+  /** The bar's Windows keys wanted or not (keysWanted), `start` for the saved state Crest starts with; Rust writes Explorer's value, restarts Explorer when needed (never at a start) and answers the status. The notch only. */
+  keys: (on: boolean, start: boolean): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys", { on, start }) : Promise.resolve("off")),
   /** Where the keys stand: "busy" while Explorer restarts. The settings only. */
   keysStatus: (): Promise<KeysStatus> => (isNative ? invoke<KeysStatus>("taskbar_keys_status") : Promise.resolve("off")),
   /** The keys' status each time it changes; Rust sends it to every window. */
@@ -1579,7 +1617,7 @@ export const taskbar = {
   /** The files and folders Windows recorded as opened last, newest first, each opened with jumpOpen; rejects "off" while Windows keeps no list, "failed". The bar only. */
   recent: (): Promise<JumpList> => (isNative ? invoke<JumpList>("taskbar_recent") : Promise.resolve(SAMPLE_RECENT)),
   /** The tray's icons as Rust last listed them: none while Crest's tray does not run. */
-  tray: (): Promise<TrayState> => (isNative ? invoke<TrayState>("taskbar_tray") : Promise.resolve({ yielded: false, icons: [] })),
+  tray: (): Promise<TrayState> => (isNative ? invoke<TrayState>("taskbar_tray") : Promise.resolve({ icons: [] })),
   /** The tray's icons each time they change, at most every 250 ms; Rust sends them to every bar. */
   onTray(handler: (state: TrayState) => void): () => void {
     if (!isNative) return () => {};
@@ -1606,7 +1644,7 @@ export const taskbar = {
   /** Tells the notch the tool the bar's panel shows, or null once it closes or shows the tray, the apps or the quick panel. */
   panel: (open: string | null): Promise<void> => (isNative ? invoke("taskbar_panel", { open }) : Promise.resolve()),
   /** "Hide when a window touches it" on or off; only while it is on does Rust send each bar the window in front of its monitor. The notch only. */
-  autoHide: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_auto_hide", { on }) : Promise.resolve()),
+  autoHide: (on: boolean, activeOnly: boolean): Promise<void> => (isNative ? invoke("taskbar_auto_hide", { on, activeOnly }) : Promise.resolve()),
   /** How many bars cannot slide away: their work area ends above the monitor's bottom edge, or another monitor lies below. 0 while the bar is off. The settings only. */
   slideBlocked: (): Promise<number> => (isNative ? invoke<number>("taskbar_slide_blocked") : Promise.resolve(0)),
   /** Whether a docked bar with auto-hide off can reserve its strip: false while another program stands in for Windows' taskbar. The settings only. */
@@ -1629,6 +1667,12 @@ export const taskbar = {
   onHold(handler: (held: boolean) => void): () => void {
     if (!isNative) return () => {};
     const off = getCurrentWebviewWindow().listen<boolean>("taskbar://hold", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  /** Windows' search panel covers this bar's band, or no longer does (taskbar/search.rs): the bar steps aside meanwhile, whatever the option. */
+  onAside(handler: (aside: boolean) => void): () => void {
+    if (!isNative) return () => {};
+    const off = getCurrentWebviewWindow().listen<boolean>("taskbar://aside", (e) => handler(e.payload));
     return () => void off.then((f) => f());
   },
   /** Ends Crest (the Crest menu's Quit). */
@@ -1659,8 +1703,8 @@ export const taskbar = {
   allDesktops: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_all_desktops", { on }) : Promise.resolve()),
   /** Whether Rust lets a bar end an app (End task in the app menu). The notch only. */
   endTask: (on: boolean): Promise<void> => (isNative ? invoke("taskbar_end_task", { on }) : Promise.resolve()),
-  /** The Recycle Bin's count, null when Windows could not say. */
-  recycle: (): Promise<RecycleBin | null> => (isNative ? invoke<RecycleBin | null>("taskbar_recycle") : Promise.resolve(null)),
+  /** The Recycle Bin's count, null when Windows could not say; `fresh` reads the bin again first (recycle.rs). */
+  recycle: (fresh = false): Promise<RecycleBin | null> => (isNative ? invoke<RecycleBin | null>("taskbar_recycle", { fresh }) : Promise.resolve(null)),
   /** A new count each time the shell reports a change in the bin; to the primary bar. */
   onRecycle(handler: (r: RecycleBin) => void): () => void {
     if (!isNative) return () => {};
@@ -1670,7 +1714,7 @@ export const taskbar = {
   /** Opens the bin in Explorer, or empties it after Windows' own confirmation. The bar only. */
   recycleDo: (action: "open" | "empty"): Promise<void> => (isNative ? invoke("taskbar_recycle_do", { action }) : Promise.resolve()),
   /** The lettered drives and their free space (taskbar/disks.rs), read now; null in the browser and where it fails. */
-  disks: (): Promise<DiskDrive[] | null> => (isNative ? invoke<DiskDrive[] | null>("taskbar_disks").catch(() => null) : Promise.resolve(null)),
+  disks: (): Promise<DiskDrive[] | null> => (isNative ? invoke<DiskDrive[]>("taskbar_disks").catch(() => null) : Promise.resolve(null)),
   /** Opens a drive of the last listing in File Explorer, by its letter, or a folder a scan of it listed, by its id. The bar only. */
   diskOpen: (letter: string, folder: number | null = null): Promise<void> => (isNative ? invoke("taskbar_disk_open", { letter, folder }) : Promise.resolve()),
   /**
@@ -1892,17 +1936,17 @@ export const noticeSource = {
    * Turns Windows' own banners off (or back on) for these apps; their notices still reach Cupcake (banners.rs).
    * Rejects with "settings" in the Store build, which opened Windows' notification settings instead.
    */
-  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative && !isMac ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
+  banners: (hide: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_banners", { hide, apps }) : Promise.resolve()),
   /** Windows' own notification sound off for these apps while Cupcake plays its own (banners.rs); rejects in the Store build. */
-  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative && !isMac ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
+  sounds: (mute: boolean, apps: string[]): Promise<void> => (isNative && !noWinApis ? invoke("notices_sounds", { mute, apps }) : Promise.resolve()),
   /** Asks for a sound file and keeps a copy in Cupcake's data folder; its name, or null when cancelled. Rejects with "format" or "size". */
-  pickSound: (): Promise<string | null> => (isNative && !isMac ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
+  pickSound: (): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_sound_pick") : Promise.resolve(null)),
   /** The kept sound file's bytes; rejects with "none" when there is no copy. */
-  readSound: (): Promise<ArrayBuffer> => (isNative && !isMac ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
+  readSound: (): Promise<ArrayBuffer> => (isNative && !noWinApis ? invoke<ArrayBuffer>("notices_sound_read") : Promise.reject(new Error("none"))),
   /** Opens the app a Windows notice came from, on its start page; false when Windows has no app by that id (a system notification, a tray icon's balloon). */
   openApp: (appId: string): Promise<boolean> => (isNative ? invoke("notices_open_app", { appId }).then(() => true, () => false) : Promise.resolve(true)),
   /** An app's icon by its AppUserModelID as a PNG data URL, for the bar's Unread widget; null where Windows has none, on a Mac and in the browser. */
-  icon: (appId: string): Promise<string | null> => (isNative && !isMac ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
+  icon: (appId: string): Promise<string | null> => (isNative && !noWinApis ? invoke<string | null>("notices_icon", { appId }).catch(() => null) : Promise.resolve(null)),
   /** A notice's one-time code on the clipboard, kept out of every clipboard history and emptied after 30 s unless something else was copied (the Vault's way). The browser has only the plain clipboard. */
   copyCode: (code: string): Promise<void> => (isNative ? invoke<void>("notices_copy_code", { code }) : navigator.clipboard.writeText(code)),
   onNotice: (handler: (n: IncomingNotice) => void): (() => void) => {
@@ -2023,7 +2067,7 @@ const demoPlugins = (() => {
 
 /** Install, list and remove plugins, and run what their pages ask for (src/features/plugins/PluginView.tsx). */
 export const pluginApi = {
-  list: (): Promise<PluginManifest[]> => (isMac ? Promise.resolve([]) : isNative ? invoke<PluginManifest[]>("plugins_list") : demo ? demoPlugins.list() : Promise.resolve([])),
+  list: (): Promise<PluginManifest[]> => (noWinApis ? Promise.resolve([]) : isNative ? invoke<PluginManifest[]>("plugins_list") : demo ? demoPlugins.list() : Promise.resolve([])),
   /** The system's folder or .zip picker; null when cancelled. */
   pick: (zip: boolean): Promise<string | null> => (isNative ? invoke<string | null>("plugins_pick", { zip }) : demoPlugins.pick()),
   stage: (path: string): Promise<StagedPlugin> => (isNative ? invoke<StagedPlugin>("plugins_stage", { path }) : demoPlugins.stage()),
@@ -2046,13 +2090,15 @@ export interface RunningApp {
 /** in-use: another program holds the combination. */
 export type HotkeyState = "unset" | "active" | "in-use" | "invalid";
 /** `tools`: each tool shortcut sent, by tool id (an older backend leaves it out). */
-export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; tools?: Record<string, HotkeyState> };
+export type HotkeyStates = { open: HotkeyState; hide: HotkeyState; resize: HotkeyState; find: HotkeyState; mic: HotkeyState; search?: HotkeyState; tools?: Record<string, HotkeyState> };
 export interface HotkeyConfig {
   open: string;
   hide: string;
   resize: string;
   find: string;
   mic: string;
+  /** The bar's search: only while the bar is on and no full-screen app is in front. */
+  search: string;
   /** The tools' own shortcuts: each opens the notch on its tool (shell.rs). */
   tools: { id: string; keys: string }[];
   openLabel: string;
@@ -2451,3 +2497,93 @@ export function fetchLeetcode(
     ),
   );
 }
+
+// ---------- Files tool: the separate engine (src-tauri/src/pomelo_engine) ----------
+
+export interface EngineStatus {
+  /** The installed version, null without one. */
+  version: string | null;
+  /** The installed package has the Pomelo wheel's program. */
+  wheel: boolean;
+  /** Only an older package (without the wheel) is installed: a download updates it. */
+  outdated: boolean;
+  /** This build knows an archive to download. */
+  available: boolean;
+  /** The download's size in bytes, 0 when unknown. */
+  size: number;
+  /** The package comes inside Crest's own (the Microsoft Store build): no download, update or removal. */
+  bundled: boolean;
+}
+
+/** In the browser the made-up engine of src/dev/files-sample.ts answers, so the tool can be designed without the app. */
+const filesSample = () => import("../dev/files-sample");
+
+export const filesEngine = {
+  status: (): Promise<EngineStatus> => (isNative ? invoke<EngineStatus>("files_engine_status") : filesSample().then((m) => m.status())),
+  download: (onProgress: (p: { done: number; total: number }) => void): Promise<string> => {
+    if (!isNative) return filesSample().then((m) => m.download(onProgress));
+    const channel = new Channel<{ done: number; total: number }>();
+    channel.onmessage = onProgress;
+    return invoke<string>("files_engine_download", { onProgress: channel });
+  },
+  downloadCancel: (): Promise<void> => (isNative ? invoke("files_engine_download_cancel") : filesSample().then((m) => m.downloadCancel())),
+  remove: (): Promise<void> => (isNative ? invoke("files_engine_remove") : filesSample().then((m) => m.remove())),
+  catalog: (lang: string): Promise<Op[]> => (isNative ? invoke<Op[]>("files_catalog", { lang }) : filesSample().then((m) => m.catalog())),
+  /** `options` as (id, value) pairs; resolves when the engine is done, rejects with its reason ("locked", "cancelled", ...). */
+  run: (req: { op: string; files: string[]; out: string | null; options: [string, string][]; secret: string | null; lang: string }, onLine: (line: RunLine) => void): Promise<void> => {
+    if (!isNative) return filesSample().then((m) => m.run(req, onLine));
+    const channel = new Channel<RunLine>();
+    channel.onmessage = onLine;
+    return invoke("files_run", { ...req, onEvent: channel });
+  },
+  cancel: (): Promise<void> => (isNative ? invoke("files_cancel") : filesSample().then((m) => m.cancel())),
+  license: <T = License>(action: "status" | "activate" | "deactivate", key?: string): Promise<T> =>
+    isNative ? invoke<T>("files_license", { action, key: key ?? null }) : filesSample().then((m) => m.license(action, key) as T),
+  pickFolder: (): Promise<string | null> => (isNative ? invoke<string | null>("files_pick_folder") : Promise.resolve("C:\\Users\\demo\\Desktop")),
+  /** Opens the payment page `license status` names, in the browser. */
+  buy: (): Promise<void> => (isNative ? invoke("files_buy") : Promise.resolve()),
+  /** Opens a page of pomeloapp.net: Pomelo's site, or the one that sends a bought key again. */
+  page: (page: "site" | "recover"): Promise<void> => (isNative ? invoke("files_page", { page }) : Promise.resolve()),
+  /**
+   * The key of a `crest://license` link, once, when `take` (only the settings window's Pomelo licence panel takes it); null
+   * without one, and always in the Store build and on a Mac, which have no links. Any licence panel asks, so a copy can register
+   * the scheme.
+   */
+  linkKey: (take: boolean): Promise<string | null> =>
+    isNative ? invoke<string | null>("files_link_key", { take }).catch(() => null) : take ? filesSample().then((m) => m.linkKey()) : Promise.resolve(null),
+  /** A link brought a key while the settings window is open: ask `linkKey`. Heard in that window only. */
+  onLinkKey(handler: () => void): () => void {
+    if (!isNative) return () => {};
+    const off = getCurrentWebviewWindow().listen("licence://key", handler);
+    return () => void off.then((f) => f());
+  },
+};
+
+// ---------- The Pomelo wheel: Pomelo.exe from the same package, hosted (src-tauri/src/pomelo_engine/wheel.rs) ----------
+
+/** In the browser a made-up wheel and schema answer (src/dev/pomelo-sample.ts). */
+const pomeloSample = () => import("../dev/pomelo-sample");
+
+export const pomeloWheel = {
+  state: (): Promise<WheelState> => (isNative ? invoke<WheelState>("pomelo_wheel_state") : pomeloSample().then((m) => m.state())),
+  /** Every change of the wheel's state, in any window. */
+  onState: (handler: (s: WheelState) => void): (() => void) => {
+    if (!isNative) {
+      let off = () => {};
+      void pomeloSample().then((m) => (off = m.onState(handler)));
+      return () => off();
+    }
+    const off = listen<WheelState>("pomelo-wheel://state", (e) => handler(e.payload));
+    return () => void off.then((f) => f());
+  },
+  /** On starts it unless it runs (again after a conflict or a crash), off stops it. */
+  set: (on: boolean, lang: string): Promise<void> => (isNative ? invoke("pomelo_wheel_set", { on, lang }) : pomeloSample().then((m) => m.set(on))),
+  /** One of Pomelo's own settings windows, through the running wheel. */
+  open: (page: string, lang: string): Promise<void> => (isNative ? invoke("pomelo_wheel_open", { page, lang }) : Promise.resolve()),
+  storeInstalled: (): Promise<boolean> => (isNative ? invoke<boolean>("pomelo_store_installed") : Promise.resolve(true)),
+  /** `settings schema|get|set` of the engine: its answer as it gives it. */
+  settings: (action: "schema" | "get" | "set", args: { key?: string; value?: unknown; lang?: string } = {}): Promise<unknown> =>
+    isNative
+      ? invoke("pomelo_settings", { action, key: args.key ?? null, value: args.value ?? null, lang: args.lang ?? null })
+      : pomeloSample().then((m) => m.settings(action, args)),
+};
