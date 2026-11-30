@@ -36,6 +36,7 @@ export const TOOL_IDS = [
   "wallpapers",
   "translate",
   "files",
+  "downloader",
 ] as const;
 
 /**

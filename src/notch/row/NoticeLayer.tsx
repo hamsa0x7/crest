@@ -482,7 +482,7 @@ export function NoticeLayer({ max, scale, onSize, urgentOnly, mono = false }: { 
             animate={card ? { opacity: 1, transform: "scale(1)", transition: cardIn } : exact ? { opacity: 1, transform: `scale(${k})`, filter: "blur(0px)", transition: content.enter } : { opacity: 1, transition: content.enter }}
             exit={{ opacity: 0, transition: content.exit }}
           >
-            {kind === "recording" ? (
+            {kind === "recording" || kind === "reminder" || kind === "calendar" ? (
               body
             ) : (
               <GestureNotice onDismiss={() => dismissNoticeKind(kind)} className="flex h-full w-full items-center justify-center">

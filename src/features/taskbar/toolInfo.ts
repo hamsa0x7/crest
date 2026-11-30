@@ -12,6 +12,7 @@ import {
   ClipboardText,
   Code,
   Cpu,
+  DownloadSimple,
   Drop,
   Eyedropper,
   Files,
@@ -67,5 +68,6 @@ export const toolInfo: Record<string, { label: string; icon: Icon; hue?: Hue }> 
   wallpapers: { label: "Hintergründe", icon: ImageSquare, hue: "sky" },
   translate: { label: "Übersetzen", icon: Translate, hue: "cyan" },
   files: { label: "Dateien", icon: Files, hue: "lime" },
+  downloader: { label: "Downloader", icon: DownloadSimple, hue: "rose" },
   find: { label: "Auf dem Bildschirm suchen", icon: MagnifyingGlass },
 };

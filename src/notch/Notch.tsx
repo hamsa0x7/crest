@@ -582,7 +582,7 @@ export function Notch() {
       return;
     }
     // In focus mode the closed notch takes no click, a card does: its click opens the notch, which ends focus mode.
-    if (!clickOpens(status === "open", focus, noticeTime)) return;
+    if (status !== "open" && !clickOpens(false, focus, noticeTime)) return;
     if (status === "open") {
       const s = settings.get();
       if (s.openMode === "click") {

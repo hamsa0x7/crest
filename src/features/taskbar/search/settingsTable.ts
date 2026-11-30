@@ -67,7 +67,7 @@ function parse(query: string): { words: string[]; value: number | null } {
   let value: number | null = null;
   const words: string[] = [];
   for (const token of fold(query).split(/\s+/).filter(Boolean)) {
-    if (NUMBER.test(token)) value = Number(token.replace(/%|px/, "").replace(",", "."));
+    if (NUMBER.test(token)) value = Number(token.replace(/%|px/g, "").replace(",", "."));
     else if (!GLUE.test(token)) words.push(token);
   }
   return { words, value };

@@ -92,7 +92,9 @@ function applyHotkeys() {
       hotkeyStatus.set({ open: status("open"), hide: status("hide"), resize: status("resize"), find: status("find"), mic: status("mic"), search: status("search"), todoDone: status("todoDone") });
       toolHotkeyStatus.set(Object.fromEntries(tools.map(([id]) => [id, toolClash[id] ? "duplicate" : (r.tools?.[id] ?? "unset")])));
     })
-    .catch(() => {});
+    .catch(() => {
+      if (lastHotkeys === key) lastHotkeys = "";
+    });
 }
 
 /** Uncaught errors in the page go to crash.log (shell.rs); a few per session, so a loop can't flood it. */
