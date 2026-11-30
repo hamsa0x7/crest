@@ -1,34 +1,72 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Eye, EyeSlash, Moon, MusicNoteSimple, SpeakerHigh, SpeakerLow, SpeakerNone, SpeakerSimpleSlash, Timer } from "@phosphor-icons/react";
+import { CaretDown, Coffee, Eye, EyeSlash, Moon, MusicNoteSimple, SkipForward, Timer } from "../../ui/iconset";
 import { DiscordLogo } from "../../ui/brands";
+import { noWinApis } from "../../platform/native";
 import { content, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
+import { MAX_SIZE, requestSize } from "../../notch/size";
+import { findTab } from "../../notch/tabs";
 import { togglePresentation, usePresenting } from "../privacy/store";
-import { useNowPlaying } from "../../platform/media";
-import { systemControls, type FocusState, type VolumeState } from "../../platform/services";
-import { useDiscordCall } from "../discord/store";
+import { media, useNowPlaying } from "../../platform/media";
+import { systemControls, type FocusState } from "../../platform/services";
+import { MIXER_MAX_ROWS, MIXER_ROW } from "../now-playing/Mixer";
+import { discordToolOn, useDiscordCall } from "../discord/store";
 import { Equalizer } from "../now-playing/Equalizer";
-import { ARTWORK_LAYOUT_ID } from "../now-playing/NowPlayingView";
+import { ARTWORK_LAYOUT_ID, PlayPauseIcon } from "../now-playing/NowPlayingView";
 import { formatClock, timer, useRemaining } from "../timer/store";
+import { Look, clockFace } from "../timer/Look";
+import { lookTint } from "../timer/looks";
 import { describe, useForecast } from "../weather/store";
+import { isStale } from "../weather/stale";
+import { useHue } from "../themes/hues";
+import { WeatherIcon } from "../weather/WeatherView";
 import { settings } from "../../settings/store";
-import { formatTemp, formatTimeParts } from "../../lib/format";
+import { formatAgo, formatTemp, formatTimeParts } from "../../lib/format";
 import { locale, t } from "../../i18n";
+import { QuoteLine } from "../quotes/QuoteLine";
+import { SearchLine } from "./SearchLine";
+import { Select } from "../../ui/controls";
+import { AWAKE_MINUTES, awakeLeft, awakeOn, formatLeft } from "./awake";
+import { CONTROLS_ROW, QuickControls, useQuick } from "./QuickControls";
+import { BRIGHTNESS_ROW, BrightnessTile, OutputList, VolumeTile, useBrightness, useOutputs } from "./QuickTiles";
+import { awake, startAwake, stopAwake } from "./store";
+import { TILES } from "./parts";
 
 /*
  *   14:32                                    ☀ 18°
  *   Sunday, 5 October                Vienna · Clear
  *   ┌──────────────────────────────────────────────┐
- *   │ ▣ Song – Artist                        ▮▮▮▮  │   ← what's playing (click opens the tool)
+ *   │ ▣ Song · Artist                      ||  >|  │   ← what's playing (click opens the tool; music has play/pause and next)
  *   └──────────────────────────────────────────────┘
- *   [☾ Focus  ]  [🔊 ━━━━━━━━━━━━━━━━━━━━━━━  42 %]
+ *   [☾ Focus  ]  [☕ Keep awake ⌄]  [🔊 ━━━━━━━  42 %]
  *
  * Like Control Center: an overview plus the two toggles you need all the time.
  */
 export function OverviewView() {
   const presenting = usePresenting();
+  // `parts`: which parts show (parts.ts, Settings > Tools); a hidden one reads nothing, and the size getter (tabs.ts) leaves out its row.
+  const { quotes, search, overview: parts } = settings.use().productivity;
+
+  const { outputs, listOpen: listWanted, device, toggle, pick } = useOutputs(parts.volume);
+  // The output list hangs from the volume tile.
+  const listOpen = listWanted && parts.volume;
+  const { bright, setBright, busy, hold } = useBrightness(parts.brightness);
+
+  // The open list grows the notch by its rows, like the player menu in Now Playing; the brightness row by its height and gap.
+  const [quick, reloadQuick] = useQuick(parts.controls);
+  // The list gets the rows left under the window's maximum (it scrolls past them).
+  const others = (bright !== null ? BRIGHTNESS_ROW : 0) + (quick ? CONTROLS_ROW : 0);
+  const rows = listOpen ? Math.max(1, Math.min(MIXER_MAX_ROWS, outputs.length, Math.floor((MAX_SIZE.h - findTab("overview")!.size.h - others - 14) / MIXER_ROW))) : 0;
+  const extra = (rows ? rows * MIXER_ROW + 14 : 0) + others;
+  useEffect(() => {
+    if (!extra) return requestSize("overview", null);
+    const base = findTab("overview")!.size;
+    requestSize("overview", { w: base.w, h: base.h + extra });
+  }, [extra, quotes, search, parts]);
+  useEffect(() => () => requestSize("overview", null), []);
+
   return (
     <div className="flex h-full flex-col gap-2.5 px-4 pt-1 pb-3">
       <HeaderActions>
@@ -36,12 +74,21 @@ export function OverviewView() {
           {presenting ? <EyeSlash size={14} weight="fill" /> : <Eye size={14} weight="bold" />}
         </HeaderButton>
       </HeaderActions>
-      <Header />
-      <Activity />
-      <div className="flex gap-2">
-        <FocusTile />
-        <VolumeTile />
-      </div>
+      {(parts.clock || parts.weather) && <Header clock={parts.clock} weather={parts.weather} />}
+      {parts.activity && <Activity />}
+      {/* Focus, keep awake and volume have no backend on a Mac yet. Without the volume, the others share its room. */}
+      {!noWinApis && TILES.some((id) => parts[id]) && (
+        <div className="flex gap-2">
+          {parts.focus && <FocusTile grow={!parts.volume} />}
+          {parts.awake && <AwakeTile grow={!parts.volume} />}
+          {parts.volume && <VolumeTile device={device} open={listOpen} onDevices={toggle} />}
+        </div>
+      )}
+      {listOpen && <OutputList outputs={outputs} rows={rows} onPick={pick} />}
+      {bright !== null && <BrightnessTile level={bright} busy={busy} hold={hold} onLevel={setBright} />}
+      {quick && <QuickControls state={quick} reload={reloadQuick} />}
+      {quotes && <QuoteLine />}
+      {search !== "off" && <SearchLine engine={search} />}
     </div>
   );
 }
@@ -55,56 +102,75 @@ function useNow(): Date {
   return now;
 }
 
-function Header() {
+/** The clock and the weather, each while its part is on; a hidden weather loads nothing. */
+function Header({ clock, weather: weatherOn }: { clock: boolean; weather: boolean }) {
   const now = useNow();
-  const forecast = useForecast();
+  const forecast = useForecast(0, weatherOn);
   const place = settings.use().weather;
   const weather = forecast && forecast !== "error" ? describe(forecast.current.code, forecast.current.day) : null;
+  // A forecast saved hours ago says how old it is, as in the weather tool.
+  const old = forecast && forecast !== "error" && forecast.savedAt && isStale(forecast.savedAt, Date.now()) ? formatAgo(Date.now() - forecast.savedAt) : null;
+  const { clockLook, clockColor } = settings.use().timer;
   const { time, period } = formatTimeParts(now);
   const date = new Intl.DateTimeFormat(locale(), { weekday: "long", day: "numeric", month: "long" }).format(now);
 
   return (
-    <div className="flex items-end justify-between">
-      <div>
-        <div className="tabular text-[34px] leading-none font-semibold tracking-[-0.03em] text-label">
-          {time}
-          {period && <span className="ml-1 text-title font-semibold tracking-normal text-label-3">{period}</span>}
-        </div>
-        <div className="mt-1 text-footnote text-label-3">{date}</div>
-      </div>
-      <button onClick={() => navigate("weather")} className="pressable flex flex-col items-end text-right" title={t("Wetter öffnen")}>
-        <AnimatePresence mode="popLayout" initial={false}>
-          {weather && forecast && forecast !== "error" ? (
-            <motion.div
-              key="w"
-              className="flex items-center gap-1.5"
-              initial={{ opacity: 0, filter: "blur(4px)" }}
-              animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-            >
-              <weather.icon size={22} weight="fill" className="text-label" />
-              <span className="tabular text-[22px] leading-none font-semibold tracking-[-0.02em] text-label">{formatTemp(forecast.current.temp)}</span>
-            </motion.div>
+    <div className="flex items-end justify-between gap-4">
+      {clock && (
+        <div className={clockLook === "standard" ? undefined : "flex min-w-0 flex-1 flex-col"}>
+          {clockLook === "standard" ? (
+            <div className="tabular text-[34px] leading-none font-semibold tracking-[-0.03em] text-label" style={{ color: lookTint(clockColor) }}>
+              {time}
+              {period && <span className="ms-1 text-title font-semibold tracking-normal text-label-3">{period}</span>}
+            </div>
           ) : (
-            <motion.div key="s" className="h-[22px] w-16 rounded-[6px] bg-fill-1" exit={{ opacity: 0, transition: content.exit }} />
+            <div className="flex max-w-[340px]">
+              <Look look={clockLook} {...clockFace(now)} running mode="focus" tint={lookTint(clockColor)} h={38} />
+            </div>
           )}
-        </AnimatePresence>
-        <div className="mt-1 max-w-[220px] truncate text-footnote text-label-3">
-          {place ? `${place.name}${weather ? ` · ${weather.text}` : ""}` : t("Ort wird erkannt …")}
+          <div className="mt-1 text-footnote text-label-3">{date}</div>
         </div>
-      </button>
+      )}
+      {/* At the end also alone: justify-between would put a single child at the start. */}
+      {weatherOn && (
+        <button onClick={() => navigate("weather")} className="pressable ms-auto flex flex-col items-end text-end" title={t("Wetter öffnen")}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            {weather && forecast && forecast !== "error" ? (
+              <motion.div
+                key="w"
+                className="flex items-center gap-1.5"
+                initial={{ opacity: 0, filter: "blur(4px)" }}
+                animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
+              >
+                <WeatherIcon icon={weather.icon} hue={weather.hue} size={22} className="text-label" />
+                <span className="tabular text-[22px] leading-none font-semibold tracking-[-0.02em] text-label">{formatTemp(forecast.current.temp)}</span>
+              </motion.div>
+            ) : (
+              <motion.div key="s" className="h-[22px] w-16 rounded-[6px] bg-fill-1" exit={{ opacity: 0, transition: content.exit }} />
+            )}
+          </AnimatePresence>
+          <div className="mt-1 max-w-[220px] truncate text-footnote text-label-3">
+            {place ? `${place.name}${weather ? ` · ${old ?? weather.text}` : ""}` : t("Ort wird erkannt …")}
+          </div>
+        </button>
+      )}
     </div>
   );
 }
 
+const ROW_CONTROL = "pressable pressable-fill flex size-8 items-center justify-center rounded-full text-label";
+
 /** What's running, in the same priority as the closed notch: timer, call, music. */
 function Activity() {
   const np = useNowPlaying();
+  // The bar's Discord widget can hold a call with the tool off; then the row keeps the music, as opening the notch does (live.tsx).
+  const discordOn = discordToolOn(settings.use());
   const call = useDiscordCall();
   const tm = timer.use();
   const remaining = useRemaining();
   const timerLive = tm.endsAt !== null || tm.finished;
 
-  let item: { key: string; tab: string; icon: ReactNode; title: string; detail: string; trailing?: ReactNode } | null = null;
+  let item: { key: string; tab: string; icon: ReactNode; title: string; detail: string; trailing?: ReactNode; controls?: ReactNode } | null = null;
   if (timerLive) {
     item = {
       key: "timer",
@@ -113,14 +179,14 @@ function Activity() {
       title: tm.finished ? t(tm.mode === "focus" ? "Fokus abgelaufen" : "Pause abgelaufen") : t(tm.mode === "focus" ? "Fokus" : "Pause"),
       detail: tm.finished ? t("Zum Schließen öffnen") : t("noch {time}", { time: formatClock(remaining) }),
     };
-  } else if (call) {
+  } else if (call && discordOn) {
     item = {
       key: "discord",
       tab: "discord",
       icon: <DiscordLogo size={18} weight="fill" className="text-label" />,
       title: call.channelName,
       detail: [call.guildName, t(call.members.length === 1 ? "{n} Person" : "{n} Personen", { n: call.members.length })].filter(Boolean).join(" · "),
-      trailing: <Equalizer playing={call.members.some((m) => m.speaking)} tint="bg-green" />,
+      trailing: <Equalizer playing={call.members.some((m) => m.speaking)} tint="bg-green" levels={false} />,
     };
   } else if (np) {
     item = {
@@ -134,29 +200,52 @@ function Activity() {
       ),
       title: np.title,
       detail: np.artist,
-      trailing: <Equalizer playing={np.isPlaying} />,
+      // Play/pause and next on the row itself, like the music in Control Center (issue #35); the icon says whether it plays.
+      controls: (
+        <>
+          <button aria-label={np.isPlaying ? t("Pause") : t("Abspielen")} title={np.isPlaying ? t("Pause") : t("Abspielen")} onClick={media.toggle} className={ROW_CONTROL}>
+            <PlayPauseIcon playing={np.isPlaying} size={16} />
+          </button>
+          <button aria-label={t("Nächster Titel")} title={t("Nächster Titel")} onClick={media.next} className={ROW_CONTROL}>
+            <SkipForward size={16} weight="fill" />
+          </button>
+        </>
+      ),
     };
   }
 
   return (
-    <div className="relative h-11 overflow-hidden rounded-[12px] bg-fill-1">
+    <div className="relative h-11 overflow-hidden rounded-[12px] bg-fill-1 material:rounded-[16px]">
       <AnimatePresence mode="popLayout" initial={false}>
         {item ? (
-          <motion.button
+          <motion.div
             key={item.key}
-            onClick={() => navigate(item.tab)}
-            className="pressable pressable-wide pressable-fill absolute inset-0 flex items-center gap-2.5 px-2.5 text-left"
-            initial={{ opacity: 0, filter: "blur(4px)" }}
-            animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-            exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+            className="absolute inset-0"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: content.enter }}
+            exit={{ opacity: 0, transition: content.exit }}
           >
-            <span className="flex size-7 shrink-0 items-center justify-center">{item.icon}</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-footnote font-medium text-label">{item.title}</span>
-              <span className="block truncate text-caption text-label-3">{item.detail}</span>
-            </span>
-            {item.trailing && <span className="shrink-0 pr-1">{item.trailing}</span>}
-          </motion.button>
+            <button
+              onClick={() => navigate(item.tab)}
+              className={`pressable pressable-wide pressable-fill absolute inset-0 flex items-center gap-2.5 ps-2.5 text-start ${item.controls ? "pe-20" : "pe-2.5"}`}
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center">{item.icon}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-footnote font-medium text-label">{item.title}</span>
+                <span className="block truncate text-caption text-label-3">{item.detail}</span>
+              </span>
+              {item.trailing && <span className="shrink-0 pe-1">{item.trailing}</span>}
+            </button>
+            {/* Over the row's end, not inside it (no button in a button), so the row keeps its whole fill. The end follows the
+                language; the inner box keeps play before next in any language, like the transport in Now Playing. */}
+            {item.controls && (
+              <div className="absolute inset-y-0 end-1.5 flex items-center">
+                <div dir="ltr" className="flex items-center gap-0.5">
+                  {item.controls}
+                </div>
+              </div>
+            )}
+          </motion.div>
         ) : (
           <motion.div
             key="idle"
@@ -173,8 +262,8 @@ function Activity() {
   );
 }
 
-/** Windows focus on/off. Light = on (like Control Center). */
-function FocusTile() {
+/** Windows focus on/off. Light = on (like Control Center). `grow`: takes the room the hidden volume tile leaves. */
+function FocusTile({ grow }: { grow: boolean }) {
   const [focus, setFocus] = useState<FocusState | null>(null);
   useEffect(() => {
     const load = () => void systemControls.focus().then(setFocus).catch(() => setFocus(null));
@@ -184,6 +273,7 @@ function FocusTile() {
     return () => clearInterval(id);
   }, []);
   const active = !!focus?.active;
+  const hue = useHue("indigo");
   const label = focus?.kind === "dnd" ? t("Nicht stören") : t("Fokus");
 
   return (
@@ -194,8 +284,8 @@ function FocusTile() {
         setFocus((f) => f && { ...f, active: !active });
         void systemControls.setFocus(!active).then(setFocus).catch(() => systemControls.focus().then(setFocus));
       }}
-      className={`pressable flex h-10 w-[150px] shrink-0 items-center gap-2.5 rounded-[12px] px-2.5 transition-colors duration-200 disabled:opacity-40 ${
-        active ? "bg-label text-black" : "bg-fill-1 text-label"
+      className={`pressable flex h-10 min-w-[150px] ${grow ? "flex-1" : "shrink-0"} items-center gap-2.5 rounded-[12px] px-2.5 transition-colors material:rounded-full duration-200 disabled:opacity-40 ${
+        active ? "bg-primary text-on-primary" : "bg-fill-1 text-label"
       }`}
     >
       <motion.span
@@ -203,9 +293,9 @@ function FocusTile() {
         animate={{ rotate: active ? 0 : -30 }}
         transition={springs.snappy}
       >
-        <Moon size={14} weight="fill" />
+        <Moon size={14} weight="fill" style={!active && hue ? { color: hue } : undefined} />
       </motion.span>
-      <span className="min-w-0 text-left">
+      <span className="min-w-0 text-start">
         <span className="block truncate text-footnote font-semibold">{label}</span>
         <span className={`block text-caption ${active ? "text-black/55" : "text-label-3"}`}>{active ? t("An") : t("Aus")}</span>
       </span>
@@ -213,78 +303,49 @@ function FocusTile() {
   );
 }
 
-/** Thick volume slider like Control Center: drag anywhere, icon = mute. */
-function VolumeTile() {
-  const [vol, setVol] = useState<VolumeState | null>(null);
-  const dragging = useRef(false);
-  const track = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const load = () => !dragging.current && void systemControls.volume().then(setVol).catch(() => {});
-    load();
-    // Keyboard volume keys or taskbar → follow them.
-    const id = setInterval(load, 1000);
-    return () => clearInterval(id);
-  }, []);
-
-  const level = vol ? (vol.muted ? 0 : vol.level) : 0;
-  const set = (clientX: number) => {
-    const r = track.current!.getBoundingClientRect();
-    const l = Math.round(Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * 100) / 100;
-    setVol({ level: l, muted: false });
-    void systemControls.setVolume({ level: l });
-  };
-  const Icon = vol?.muted || level === 0 ? SpeakerSimpleSlash : level < 0.34 ? SpeakerNone : level < 0.67 ? SpeakerLow : SpeakerHigh;
+/** Keeps the PC and the display awake. A tap is until turned off; the caret picks a duration, shown as the time left. `grow` as FocusTile's. */
+function AwakeTile({ grow }: { grow: boolean }) {
+  const a = awake.use();
+  const now = useNow().getTime();
+  const active = awakeOn(a, now);
+  const hue = useHue("amber");
+  const left = awakeLeft(a, now);
+  const mode = !active ? "off" : a?.minutes == null ? "on" : String(a.minutes);
+  const options = [
+    ...AWAKE_MINUTES.map((m) => ({ value: String(m), label: m < 60 ? t("{n} Min.", { n: m }) : t("{n} Std.", { n: m / 60 }) })),
+    { value: "on", label: t("Bis zum Ausschalten") },
+    { value: "off", label: t("Aus") },
+  ];
 
   return (
-    <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[12px] bg-fill-1 pr-3 pl-1.5">
-      <button
-        aria-label={vol?.muted ? t("Stummschaltung aufheben") : t("Stumm")}
-        disabled={!vol}
-        onClick={() => vol && void systemControls.setVolume({ muted: !vol.muted }).then(setVol)}
-        className={`pressable flex size-7 shrink-0 items-center justify-center rounded-full ${vol?.muted ? "text-red" : "text-label-2 hover:text-label"}`}
-      >
-        <Icon size={15} weight="fill" />
+    <div className={`flex h-10 min-w-[150px] ${grow ? "flex-1" : "shrink-0"} items-center rounded-[12px] transition-colors material:rounded-full duration-200 ${active ? "bg-primary text-on-primary" : "bg-fill-1 text-label"}`}>
+      <button aria-pressed={active} onClick={() => (active ? stopAwake() : startAwake(null))} className="pressable flex h-full min-w-0 flex-1 items-center gap-2.5 ps-2.5">
+        <motion.span
+          className={`flex size-6 shrink-0 items-center justify-center rounded-full ${active ? "bg-black/10" : "bg-fill-2"}`}
+          animate={{ rotate: active ? 0 : -30 }}
+          transition={springs.snappy}
+        >
+          <Coffee size={14} weight="fill" style={!active && hue ? { color: hue } : undefined} />
+        </motion.span>
+        <span className="min-w-0 text-start">
+          <span className="block truncate text-footnote font-semibold">{t("Wach halten")}</span>
+          <span className={`tabular block truncate text-caption ${active ? "text-black/55" : "text-label-3"}`}>
+            {!active ? t("Aus") : left === null ? t("An") : t("noch {time}", { time: formatLeft(left) })}
+          </span>
+        </span>
       </button>
-      <div
-        ref={track}
-        role="slider"
-        tabIndex={0}
-        aria-label={t("Lautstärke")}
-        aria-valuenow={Math.round(level * 100)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="relative h-6 min-w-0 flex-1 cursor-pointer touch-none overflow-hidden rounded-full bg-fill-2 outline-none"
-        onPointerDown={(e) => {
-          if (!vol) return;
-          dragging.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          set(e.clientX);
+      <Select
+        width="shrink-0 pe-1"
+        value={mode}
+        options={options}
+        onChange={(v) => (v === "off" ? stopAwake() : startAwake(v === "on" ? null : Number(v)))}
+        trigger={{
+          label: t("Dauer wählen"),
+          menuWidth: 150,
+          className: `pressable flex size-6 items-center justify-center rounded-full ${active ? "text-black/55 hover:text-black" : "text-label-3 hover:text-label"}`,
+          content: <CaretDown size={11} weight="bold" />,
         }}
-        onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && set(e.clientX)}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerCancel={() => (dragging.current = false)}
-        onWheel={(e) => {
-          if (!vol) return;
-          const l = Math.min(1, Math.max(0, level + (e.deltaY < 0 ? 0.02 : -0.02)));
-          setVol({ level: l, muted: false });
-          void systemControls.setVolume({ level: l });
-        }}
-        onKeyDown={(e) => {
-          if (!vol || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
-          const l = Math.min(1, Math.max(0, level + (e.key === "ArrowRight" ? 0.05 : -0.05)));
-          setVol({ level: l, muted: false });
-          void systemControls.setVolume({ level: l });
-        }}
-      >
-        <motion.div
-          className="absolute inset-0 origin-left rounded-full bg-label"
-          initial={false}
-          animate={{ transform: `scaleX(${level})` }}
-          transition={dragging.current ? { duration: 0 } : springs.snappy}
-        />
-      </div>
-      <span className="tabular w-8 shrink-0 text-right text-caption font-semibold text-label-2">{vol ? Math.round(level * 100) : "–"}</span>
+      />
     </div>
   );
 }

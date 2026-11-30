@@ -1,49 +1,135 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useAnimationFrame, useMotionValue, useTransform } from "motion/react";
-import { ArrowUpRight, MusicNoteSimple, Pause, Play, SkipBack, SkipForward } from "@phosphor-icons/react";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { ArrowSquareOut, ArrowUpRight, Heart, ImageSquare, MagnifyingGlass, MicrophoneStage, MusicNoteSimple, Pause, PictureInPicture, Play, Repeat, RepeatOnce, Shuffle, SkipBack, SkipForward, SpotifyLogo, Television, YoutubeLogo } from "../../ui/iconset";
+import { invoke } from "@tauri-apps/api/core";
+import { openFile } from "../../platform/services";
+import { YouTubeMirror, useMirrorVideo, customVideo, extractYouTubeId } from "./YouTubeMirror";
+import { Button } from "../../ui/controls";
 import { artwork as artworkSwap, content, springs } from "../../design/motion";
-import { useSmoothArtwork } from "./artwork";
+import { useSmoothArtwork, useTinyArtwork } from "./artwork";
+import { coverBackdrop } from "./CoverBackdrop";
+import { coverSize } from "./coverSize";
+import { useToolSize } from "../window/panel";
 import { livePosition, media, useNowPlaying, type NowPlaying } from "../../platform/media";
 import { holdOpen } from "../../notch/useNotchState";
-import { requestSize } from "../../notch/size";
+import { isMac, noWinApis } from "../../platform/native";
+import { requestExtra } from "../../notch/size";
+import { HeaderActions, HeaderButton } from "../../notch/header";
 import { findTab } from "../../notch/tabs";
 import { MIXER_MAX_ROWS, MIXER_ROW, MixerList, MixerToggle, useMixer } from "./Mixer";
 import { Equalizer } from "./Equalizer";
+import { LyricsPanel, lyricsPanel } from "./LyricsPanel";
+import { SourcePanel, SourceToggle, sourcePanelRows } from "./SourcePanel";
+import { offersSources } from "./sources";
+import { setMusic } from "./music";
+import { sinePath } from "./shapes";
+import { settings } from "../../settings/store";
+import { design } from "../../design/design";
+import { filledPress } from "../../ui/press";
+import { M3Layers } from "../../ui/controls";
 import { t } from "../../i18n";
+
+type Panel = "mixer" | "sources" | "lyrics" | null;
 
 /*
  * Layout like the expanded Dynamic Island:
  *   [Cover] Title / Artist                   [EQ]     ← click: open the playing app
  *   0:52 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ -3:10
- *                   ⏮      ⏯      ⏭               [⌄]
- *   (mixer list, the notch grows down)
+ *   [Spotify ⇅]     ⇄   ⏮   ⏯   ⏭   ↻          [🎤][⌄]
+ *   (one panel below: player menu, lyrics or mixer; the notch grows down)
+ * The player menu only shows with two or more players, shuffle and repeat only where the app offers them.
  */
 export function NowPlayingView() {
-  const np = useNowPlaying();
-  const mix = useMixer();
-  const [mixerOpen, setMixerOpen] = useState(false);
-  const source = mix.source?.name;
+  const video = useMirrorVideo(useNowPlaying()?.videoId);
+  const [showVideo, setShowVideo] = useState(true);
 
-  // The mixer grows the notch by its rows (at most MIXER_MAX_ROWS, then it scrolls).
-  const rows = Math.min(MIXER_MAX_ROWS, (mix.system ? 1 : 0) + Math.max(1, mix.apps.length));
   useEffect(() => {
-    if (!mixerOpen || !np) return requestSize("media", null);
-    const base = findTab("media")!.size;
-    requestSize("media", { w: base.w, h: base.h + rows * MIXER_ROW + 14 });
-  }, [mixerOpen, rows, !!np]);
-  useEffect(() => () => requestSize("media", null), []);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.altKey && e.code === "KeyL") {
+        e.preventDefault();
+        void invoke("lyrics_window_open", {});
+      } else if (e.altKey && e.shiftKey && e.code === "KeyB") {
+        e.preventDefault();
+        void media.spotifyLike();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const np = useNowPlaying();
+  const music = settings.use().music;
+  // The lyrics stay open from one visit to the next; the other panels close with the notch.
+  const [panel, setPanelState] = useState<Panel>(() => (music.lyricsOpen ? "lyrics" : null));
+  const setPanel = (p: Panel) => {
+    setPanelState(p);
+    if ((p === "lyrics") !== music.lyricsOpen) setMusic({ lyricsOpen: p === "lyrics" });
+  };
+  const toggle = (p: Panel) => setPanel(panel === p ? null : p);
+  const mix = useMixer(panel === "mixer", np?.appId);
+  const source = mix.source?.name;
+  // The player menu closes for good when the choice goes away (a player quit), so it doesn't pop up again later.
+  const noChoice = panel === "sources" && !!np && !offersSources(np.sources, music.pinned);
+  useEffect(() => {
+    if (noChoice) setPanelState(null);
+  }, [noChoice]);
+  const shown = noChoice ? null : panel;
+
+  // The cover grows with the height the user gave the tool; a lyrics or mixer panel below doesn't count.
+  const cover = coverSize(useToolSize("media", findTab("media")!.size).h);
+  // Behind the whole panel (Notch.tsx draws it): the cover, tiny and stretched, while the switch is on.
+  const smooth = useSmoothArtwork(np?.artwork ?? null);
+  const backdrop = useTinyArtwork(music.coverBackground ? smooth : null);
+  useEffect(() => coverBackdrop.set(backdrop), [backdrop]);
+  useEffect(() => () => coverBackdrop.set(null), []);
+
+  // A panel grows the notch by its rows (at most MIXER_MAX_ROWS, then it scrolls).
+  const mixerRows = Math.min(MIXER_MAX_ROWS, (mix.system ? 1 : 0) + Math.max(1, mix.apps.length));
+  const videoExtra = (video && showVideo ? 236 : 0) + (video ? 30 : 0);
+  const extra = (!np ? 0
+    : shown === "mixer" ? mixerRows * MIXER_ROW + 14
+    : shown === "sources" ? sourcePanelRows(np, music.pinned) * MIXER_ROW + 14
+    : shown === "lyrics" ? lyricsPanel(music.lyricRoman || music.lyricTranslation)
+    : 0) + videoExtra;
+  // On top of the size the user gave the tool, so the grips keep working while a panel is open.
+  useEffect(() => requestExtra("media", extra), [extra]);
+  useEffect(() => () => requestExtra("media", 0), []);
 
   if (!np) return <Empty />;
 
   return (
     <div className="flex h-full flex-col px-5 pt-1 pb-2">
+      <HeaderActions>
+        <HeaderButton label={t("Cover als Hintergrund")} active={music.coverBackground} onClick={() => setMusic({ coverBackground: !music.coverBackground })}>
+          <ImageSquare size={14} weight="bold" />
+        </HeaderButton>
+      </HeaderActions>
+      {video && showVideo && (
+        <div className="relative mb-3 aspect-video w-full overflow-hidden rounded-[14px] bg-black border border-separator shadow-lg shrink-0">
+          <YouTubeMirror
+            videoId={video}
+            positionMs={(np.position ?? 0) * 1000}
+            playing={!!np.isPlaying}
+            live={!np.duration}
+            className="size-full"
+          />
+          <button
+            onClick={() => void invoke("open_pip", {})}
+            title={t("Bild-in-Bild (PiP)")}
+            className="pressable absolute bottom-2 right-2 flex size-6 items-center justify-center rounded-full bg-black/60 text-white/90 hover:bg-black/80 hover:text-white"
+          >
+            <PictureInPicture size={14} weight="bold" />
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <button
           onClick={() => void media.openSource()}
-          title={source ? t("In {app} öffnen", { app: source }) : t("App öffnen")}
-          className="group/source pressable flex min-w-0 flex-1 items-center gap-3 rounded-[12px] text-left"
+          // Opening the playing app is Windows only.
+          disabled={noWinApis}
+          title={noWinApis ? undefined : source ? t("In {app} öffnen", { app: source }) : t("App öffnen")}
+          className="group/source pressable flex min-w-0 flex-1 items-center gap-3 rounded-[12px] text-start"
         >
-          <Artwork np={np} />
+          <Artwork np={np} size={cover} />
           <div className="relative min-w-0 flex-1">
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
@@ -58,17 +144,83 @@ export function NowPlayingView() {
             </AnimatePresence>
           </div>
         </button>
-        <Equalizer playing={np.isPlaying} height={16} />
+        <Equalizer key={music.eqStyle} playing={np.isPlaying} height={16} look={music.eqStyle} />
       </div>
-      <Progress np={np} />
+      <Progress np={np} wavy={music.progressStyle === "wavy"} />
       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-        <div />
-        <Controls playing={np.isPlaying} />
-        <div className="flex min-w-0 justify-end">
-          <MixerToggle open={mixerOpen} onToggle={() => setMixerOpen((o) => !o)} />
+        <div className="flex min-w-0 justify-start">
+          <SourceToggle np={np} open={shown === "sources"} onToggle={() => toggle("sources")} />
+        </div>
+        <Controls np={np} />
+        <div className="flex min-w-0 items-center justify-end gap-1">
+          {video && (
+            <button
+              onClick={() => setShowVideo((v) => !v)}
+              aria-pressed={showVideo}
+              aria-label={t("Video im Notch")}
+              title={t("Video im Notch")}
+              className={`pressable pressable-fill flex size-7 items-center justify-center rounded-full transition-colors duration-150 ${
+                showVideo ? "bg-accent text-white" : "text-label-3 hover:text-label-2"
+              }`}
+            >
+              <Television size={14} weight="bold" />
+            </button>
+          )}
+          <button
+            onClick={() => void invoke("open_pip", {})}
+            aria-label={t("Bild-in-Bild (PiP)")}
+            title={t("Bild-in-Bild (PiP)")}
+            className="pressable pressable-fill flex size-7 items-center justify-center rounded-full text-label-3 hover:text-label-2 transition-colors duration-150"
+          >
+            <PictureInPicture size={14} weight="bold" />
+          </button>
+          <button
+            onClick={() => void invoke("lyrics_window_open", {})}
+            aria-label={t("Schwebender Songtext (Ctrl+Alt+L)")}
+            title={t("Schwebender Songtext (Ctrl+Alt+L)")}
+            className="pressable pressable-fill flex size-7 items-center justify-center rounded-full text-label-3 hover:text-label-2 transition-colors duration-150"
+          >
+            <ArrowSquareOut size={14} weight="bold" />
+          </button>
+          <button
+            onClick={() => toggle("lyrics")}
+            aria-pressed={shown === "lyrics"}
+            aria-label={t("Songtext")}
+            title={t("Songtext")}
+            className={`pressable pressable-fill flex size-7 items-center justify-center rounded-full transition-colors duration-150 ${
+              shown === "lyrics" ? "bg-fill-2 text-label" : "text-label-3 hover:text-label-2"
+            }`}
+          >
+            <MicrophoneStage size={14} weight="bold" />
+          </button>
+          {!isMac && <MixerToggle open={shown === "mixer"} onToggle={() => toggle("mixer")} />}
         </div>
       </div>
-      <AnimatePresence>{mixerOpen && <MixerList key="mixer" data={mix} />}</AnimatePresence>
+      {video && (
+        <div className="mt-2.5 flex items-center justify-center gap-1.5">
+          <span className="text-caption font-medium text-label-3">{t("Geschwindigkeit")}:</span>
+          {[0.5, 1.0, 1.25, 1.5, 2.0].map((rate) => {
+            const active = (np.playbackRate ?? 1.0) === rate;
+            return (
+              <button
+                key={rate}
+                onClick={() => media.setPlaybackRate(rate)}
+                aria-pressed={active}
+                className={`pressable pressable-fill px-2 py-0.5 rounded-full text-caption transition-colors duration-150 ${
+                  active ? "bg-fill-2 text-label font-semibold" : "text-label-3 hover:text-label-2"
+                }`}
+              >
+                {rate}×
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <AnimatePresence mode="popLayout">
+        {shown === "mixer" && <MixerList key="mixer" data={mix} />}
+        {shown === "sources" && <SourcePanel key="sources" np={np} />}
+        {shown === "lyrics" && <LyricsPanel key="lyrics" np={np} />}
+      </AnimatePresence>
     </div>
   );
 }
@@ -76,14 +228,14 @@ export function NowPlayingView() {
 /** Shared with the overview: clicking the activity flies the cover here. */
 export const ARTWORK_LAYOUT_ID = "now-playing-artwork";
 
-function Artwork({ np }: { np: NowPlaying }) {
+function Artwork({ np, size }: { np: NowPlaying; size: number }) {
   const artwork = useSmoothArtwork(np.artwork);
   return (
     // Outer wrapper flies (layout), inner one scales on pause; separate so they don't fight over transform.
-    <motion.div layoutId={ARTWORK_LAYOUT_ID} transition={springs.morph} className="size-14 shrink-0">
+    <motion.div layoutId={ARTWORK_LAYOUT_ID} transition={springs.morph} className="shrink-0" style={{ width: size, height: size }}>
       {/* Paused: the cover shrinks back slightly and dims, like Apple Music. */}
       <motion.div
-        className="relative size-14 shrink-0"
+        className="relative size-full shrink-0"
         initial={false}
         animate={{ transform: np.isPlaying ? "scale(1)" : "scale(0.9)" }}
         transition={springs.snappy}
@@ -120,20 +272,26 @@ function Artwork({ np }: { np: NowPlaying }) {
           transition={{ duration: 0.25 }}
         />
         {/* Hover: hint that a click opens the app. */}
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[12px] bg-black/45 text-label opacity-0 transition-opacity duration-150 group-hover/source:opacity-100">
-          <ArrowUpRight size={20} weight="bold" />
-        </span>
+        {!noWinApis && (
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[12px] bg-black/45 text-label opacity-0 transition-opacity duration-150 group-hover/source:opacity-100">
+            <ArrowUpRight size={20} weight="bold" />
+          </span>
+        )}
       </motion.div>
     </motion.div>
   );
 }
 
+/** Wavy progress, in px: like the iOS 16 lock screen. The wave travels while playing and flattens when paused. */
+const WAVY = { amp: 3, wavelength: 22, speed: 4, settle: 0.25, inset: 3 };
+
 /**
  * Progress + seeking. Drag or click to jump; while grabbed the bar gets thicker and
  * brighter and the times show the target (like Apple Music).
  * The seek only happens on release, one seek per gesture.
+ * `wavy`: the played part is a sine instead of a straight bar; seeking stays the same.
  */
-function Progress({ np }: { np: NowPlaying }) {
+function Progress({ np, wavy }: { np: NowPlaying; wavy: boolean }) {
   const track = useRef<HTMLDivElement>(null);
   // Target position (0..1) while dragging; ref for the frame loop, state for the times.
   const scrubRef = useRef<number | null>(null);
@@ -147,18 +305,95 @@ function Progress({ np }: { np: NowPlaying }) {
     return scrubRef.current ?? (n.duration > 0 ? livePosition(n) / n.duration : 0);
   };
   const progress = useMotionValue(ratio());
-  useAnimationFrame(() => progress.set(ratio()));
+  // Wavy: track width, wave state and the last drawn state, so a paused, settled wave writes nothing.
+  const width = useRef(0);
+  const played = useRef<SVGPathElement>(null);
+  const rest = useRef<SVGPathElement>(null);
+  const wave = useRef({ amp: np.isPlaying ? 1 : 0, phase: 0, drawn: "" });
+  const reduced = useReducedMotion();
+  // One frame of the bar and the wave; false once nothing moves any more, so a paused bar costs no frames.
+  const step = (delta: number): boolean => {
+    progress.set(ratio());
+    const busy = npRef.current.isPlaying || scrubRef.current !== null;
+    const w = width.current - 2 * WAVY.inset;
+    if (!wavy || w <= 0 || !played.current || !rest.current) return busy;
+    const s = wave.current;
+    const target = npRef.current.isPlaying ? 1 : 0;
+    const dt = Math.min(0.05, delta / 1000);
+    // Reduced motion: a still wave, no travel and no glide to flat.
+    if (reduced) s.amp = target;
+    else {
+      s.amp += (target - s.amp) * (1 - Math.exp(-dt / WAVY.settle));
+      if (Math.abs(target - s.amp) < 0.002) s.amp = target;
+      if (target) s.phase = (s.phase - dt * WAVY.speed) % (2 * Math.PI);
+    }
+    const x = progress.get() * w;
+    const key = `${w} ${x.toFixed(2)} ${s.amp.toFixed(3)} ${s.phase.toFixed(3)}`;
+    if (key !== s.drawn) {
+      s.drawn = key;
+      played.current.setAttribute("d", sinePath(x, 8, WAVY.amp * s.amp, WAVY.wavelength, s.phase));
+      rest.current.setAttribute("d", `M${x.toFixed(2)} 8H${w}`);
+    }
+    return busy || s.amp !== target;
+  };
+  const wake = useRef(() => {});
+  // Runs again on every new state (a seek, a pause, a drag) and stops itself when settled.
+  const dragging = scrub !== null;
+  useEffect(() => {
+    let id = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      id = step(now - last) ? requestAnimationFrame(tick) : 0;
+      last = now;
+    };
+    wake.current = () => {
+      if (id) return;
+      last = performance.now();
+      id = requestAnimationFrame(tick);
+    };
+    wake.current();
+    return () => {
+      cancelAnimationFrame(id);
+      wake.current = () => {};
+    };
+  }, [np, dragging, wavy, reduced]);
   // Translate instead of stretch: no distorted round end, no raster artifacts while seeking.
   const transform = useTransform(progress, (p) => `translateX(${((p - 1) * 100).toFixed(3)}%)`);
 
+  // The times only move while playing.
   const [, tick] = useState(0);
   useEffect(() => {
+    if (!np.isPlaying) return;
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [np.isPlaying]);
+
+  const hasTrack = np.duration > 0;
+  // Held while scrubbing, and let go as the view closes mid-drag; a track that loses its duration then takes the bar away, which no
+  // pointer event says, so the scrub ends there.
+  useEffect(() => {
+    if (!dragging) return;
+    if (!hasTrack) {
+      scrubRef.current = null;
+      setScrub(null);
+      return;
+    }
+    holdOpen(true);
+    return () => holdOpen(false);
+  }, [dragging, hasTrack]);
+  useEffect(() => {
+    const el = track.current;
+    if (!wavy || !el) return;
+    const ro = new ResizeObserver(() => {
+      width.current = el.clientWidth;
+      wake.current();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wavy, hasTrack]);
 
   // Unknown duration (live stream): keep the row as a placeholder so nothing jumps.
-  if (np.duration <= 0) return <div className="mt-3.5 h-[14px]" />;
+  if (!hasTrack) return <div className="mt-3.5 h-[14px]" />;
 
   const pos = scrub !== null ? scrub * np.duration : livePosition(np);
   const active = scrub !== null || (hover && np.canSeek);
@@ -176,11 +411,11 @@ function Progress({ np }: { np: NowPlaying }) {
     if (commit) media.seek(scrubRef.current * np.duration);
     scrubRef.current = null;
     setScrub(null);
-    holdOpen(false);
   };
 
   return (
-    <div className="mt-3.5 flex items-center gap-2.5">
+    // Time runs left to right on the bar in any language, as on every player.
+    <div dir="ltr" className="mt-3.5 flex items-center gap-2.5">
       <span className={`tabular w-9 text-caption font-medium transition-colors duration-150 ${scrub !== null ? "text-label" : "text-label-3"}`}>
         {format(pos)}
       </span>
@@ -193,7 +428,6 @@ function Progress({ np }: { np: NowPlaying }) {
         onPointerDown={(e) => {
           if (!np.canSeek || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          holdOpen(true);
           move(e.clientX);
         }}
         onPointerMove={(e) => scrubRef.current !== null && move(e.clientX)}
@@ -201,46 +435,148 @@ function Progress({ np }: { np: NowPlaying }) {
         onPointerCancel={() => end(false)}
         onLostPointerCapture={() => end(true)}
       >
-        <div
-          className={`relative w-full overflow-hidden rounded-full bg-fill-2 transition-[height] duration-150 ease-out ${active ? "h-[9px]" : "h-[5px]"}`}
-        >
-          <motion.div
-            className={`absolute inset-0 rounded-full transition-colors duration-150 ${active ? "bg-label" : "bg-label-2"}`}
-            style={{ transform }}
-          />
-        </div>
+        {wavy ? (
+          <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>
+            <g
+              transform={`translate(${WAVY.inset} 0)`}
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={`transition-[stroke-width] duration-150 ease-out ${active ? "stroke-[5px]" : "stroke-[3.5px]"}`}
+            >
+              <path ref={rest} className="stroke-fill-2" />
+              <path ref={played} className={`transition-[stroke] duration-150 ${active ? "stroke-label" : "stroke-label-2"}`} />
+            </g>
+          </svg>
+        ) : (
+          <div
+            className={`relative w-full overflow-hidden rounded-full bg-fill-2 transition-[height] duration-150 ease-out ${active ? "h-[9px]" : "h-[5px]"}`}
+          >
+            <motion.div
+              className={`absolute inset-0 rounded-full transition-colors duration-150 ${active ? "bg-primary" : "bg-label-2 material:bg-primary"}`}
+              style={{ transform }}
+            />
+          </div>
+        )}
       </div>
-      <span className={`tabular w-9 text-right text-caption font-medium transition-colors duration-150 ${scrub !== null ? "text-label" : "text-label-3"}`}>
+      <span className={`tabular w-9 text-end text-caption font-medium transition-colors duration-150 ${scrub !== null ? "text-label" : "text-label-3"}`}>
         -{format(np.duration - pos)}
       </span>
     </div>
   );
 }
 
-function Controls({ playing }: { playing: boolean }) {
+function Controls({ np }: { np: NowPlaying }) {
+  const [liked, setLiked] = useState(false);
+  const playing = np.isPlaying;
+  const isSpotify = np.appId?.toLowerCase().includes("spotify");
+  // Either one offered: both slots stay, so play/pause keeps the centre.
+  const modes = np.shuffle !== null || np.repeat !== null;
   return (
-    <div className="flex items-center justify-center gap-6">
-      <IconButton label={t("Zurück")} onClick={media.previous}>
+    // Transport keys keep their order in any language, like the time bar above.
+    <div dir="ltr" className={`flex items-center justify-center ${modes ? "gap-4" : "gap-6"}`}>
+      {isSpotify && (
+        <button
+          aria-label={t("Titel zu Favoriten hinzufügen (Alt+Shift+B)")}
+          title={t("Titel zu Favoriten hinzufügen (Alt+Shift+B)")}
+          onClick={() => {
+            void media.spotifyLike();
+            setLiked((prev) => !prev);
+          }}
+          className={`pressable pressable-fill relative flex size-8 items-center justify-center rounded-full transition-colors duration-150 ${
+            liked ? "text-accent" : "text-label-3 hover:text-label-2"
+          }`}
+        >
+          <Heart size={16} weight={liked ? "fill" : "bold"} />
+        </button>
+      )}
+      {modes && (
+        <ModeButton label={t("Zufallswiedergabe")} active={!!np.shuffle} offered={np.shuffle !== null} onClick={media.toggleShuffle}>
+          <Shuffle size={16} weight="bold" />
+        </ModeButton>
+      )}
+      <IconButton label={t("Vorheriger Titel")} onClick={media.previous}>
         <SkipBack size={20} weight="fill" />
       </IconButton>
-      <IconButton label={playing ? t("Pause") : t("Abspielen")} onClick={media.toggle}>
-        <AnimatePresence mode="popLayout" initial={false}>
-          <motion.span
-            key={playing ? "pause" : "play"}
-            className="flex"
-            initial={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
-            animate={{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }}
-            exit={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
-            transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-          >
-            {playing ? <Pause size={26} weight="fill" /> : <Play size={26} weight="fill" />}
-          </motion.span>
-        </AnimatePresence>
-      </IconButton>
-      <IconButton label={t("Weiter")} onClick={media.next}>
+      <PlayButton playing={playing} />
+      <IconButton label={t("Nächster Titel")} onClick={media.next}>
         <SkipForward size={20} weight="fill" />
       </IconButton>
+      {modes && (
+        <ModeButton
+          label={np.repeat === "track" ? t("Titel wiederholen") : np.repeat === "list" ? t("Alle wiederholen") : t("Wiederholen aus")}
+          active={!!np.repeat && np.repeat !== "none"}
+          offered={np.repeat !== null}
+          onClick={media.cycleRepeat}
+        >
+          {np.repeat === "track" ? <RepeatOnce size={16} weight="bold" /> : <Repeat size={16} weight="bold" />}
+        </ModeButton>
+      )}
     </div>
+  );
+}
+
+/** Pause while playing, play while paused, swapped with a quick scale (here and in the Overview's row). */
+export function PlayPauseIcon({ playing, size }: { playing: boolean; size: number }) {
+  return (
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.span
+        key={playing ? "pause" : "play"}
+        className="flex"
+        initial={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
+        animate={{ opacity: 1, transform: "scale(1)", filter: "blur(0px)" }}
+        exit={{ opacity: 0, transform: "scale(0.6)", filter: "blur(3px)" }}
+        transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+      >
+        {playing ? <Pause size={size} weight="fill" /> : <Play size={size} weight="fill" />}
+      </motion.span>
+    </AnimatePresence>
+  );
+}
+
+/** Shuffle or repeat: dim while off, bright with a dot while on, an empty slot where the app has no such control. */
+function ModeButton(props: { label: string; active: boolean; offered: boolean; onClick: () => void; children: React.ReactNode }) {
+  if (!props.offered) return <span className="size-8" aria-hidden />;
+  return (
+    <button
+      aria-label={props.label}
+      aria-pressed={props.active}
+      title={props.label}
+      onClick={props.onClick}
+      className={`pressable pressable-fill relative flex size-8 items-center justify-center rounded-full transition-colors duration-150 ${
+        props.active ? "text-label" : "text-label-3 hover:text-label-2"
+      }`}
+    >
+      {props.children}
+      <span className={`absolute bottom-0.5 size-1 rounded-full bg-primary transition-opacity duration-150 ${props.active ? "opacity-100" : "opacity-0"}`} />
+    </button>
+  );
+}
+
+/** Play and Pause: a bare glyph in Crest, a filled primary circle under Material, with its tone, pressed corners and spring. */
+function PlayButton({ playing }: { playing: boolean }) {
+  const style = design.use();
+  const press = filledPress(style, useReducedMotion() === true);
+  const label = playing ? t("Pause") : t("Abspielen");
+  if (style !== "material") {
+    return (
+      <IconButton label={label} onClick={media.toggle}>
+        <PlayPauseIcon playing={playing} size={26} />
+      </IconButton>
+    );
+  }
+  return (
+    <motion.button
+      aria-label={label}
+      onClick={media.toggle}
+      {...press}
+      // Motion springs back to the transform it read at rest, and the computed "none" reads as scale(0).
+      style={press.whileTap && { transform: "scale(1)" }}
+      className="pressable m3-morph m3-lift m3-filled flex size-10 items-center justify-center rounded-full bg-primary text-on-primary"
+    >
+      <M3Layers />
+      <PlayPauseIcon playing={playing} size={24} />
+    </motion.button>
   );
 }
 
@@ -256,9 +592,157 @@ function IconButton(props: { label: string; onClick: () => void; children: React
   );
 }
 
+/** No player: what to check when one plays but Crest does not see it, the commonest reason first (Spotify's overlay, the Mac's Automation permission). */
 function Empty() {
+  const [source, setSource] = useState<"youtube" | "spotify">("youtube");
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggest, setShowSuggest] = useState(false);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || q.length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      invoke<string[]>("search_suggestions", { query: q })
+        .then((items) => (Array.isArray(items) && items.length > 0 ? (["", items] as [string, string[]]) : fetch(`https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`).then((r) => r.json())))
+        .then((res) => res.json())
+        .then((data: [string, string[]]) => {
+          if (Array.isArray(data) && Array.isArray(data[1])) {
+            setSuggestions(data[1].slice(0, 5));
+          }
+        })
+        .catch(() => {});
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const handleLaunch = (val = query) => {
+    const target = val.trim();
+    if (!target) return;
+    if (source === "youtube") {
+      const id = extractYouTubeId(target);
+      if (id) {
+        customVideo.set(id);
+        void openFile(`https://www.youtube.com/watch?v=${id}`);
+      } else {
+        void openFile(`https://www.youtube.com/results?search_query=${encodeURIComponent(target)}`);
+      }
+    } else {
+      void openFile(`spotify:search:${encodeURIComponent(target)}`).catch(() => {
+        void openFile(`https://open.spotify.com/search/${encodeURIComponent(target)}`);
+      });
+    }
+    setQuery("");
+    setShowSuggest(false);
+  };
+
   return (
-    <div className="flex h-full items-center justify-center text-body text-label-3">{t("Gerade läuft nichts")}</div>
+
+    <div className="flex h-full flex-col px-5 pt-1 pb-2">
+      <HeaderActions>
+        <HeaderButton label={t("Bild-in-Bild (PiP)")} onClick={() => void invoke("open_pip", {})}>
+          <PictureInPicture size={14} weight="bold" />
+        </HeaderButton>
+        <HeaderButton label={t("Schwebender Songtext (Ctrl+Alt+L)")} onClick={() => void invoke("lyrics_window_open", {})}>
+          <MicrophoneStage size={14} weight="bold" />
+        </HeaderButton>
+      </HeaderActions>
+      <div className="flex flex-1 flex-col items-center justify-center gap-2.5 text-center">
+        <div className="flex size-10 items-center justify-center rounded-full bg-fill-2 text-label-2">
+          <MusicNoteSimple size={20} weight="bold" />
+        </div>
+        <div className="flex flex-col gap-0.5">
+          <div className="text-body font-semibold text-label">{t("Gerade läuft nichts")}</div>
+          <div className="max-w-[340px] text-caption text-label-3">
+            {t("Wähle einen Dienst, tippe einen Titel oder füge einen Link ein.")}
+          </div>
+        </div>
+
+        {/* Source Selector: YouTube or Spotify */}
+        <div className="flex items-center gap-1 rounded-[10px] bg-fill-2 p-1 border border-separator/60">
+          <button
+            type="button"
+            onClick={() => setSource("youtube")}
+            className={`pressable flex items-center gap-1.5 rounded-[8px] px-3 py-1 text-caption font-medium transition-colors ${
+              source === "youtube" ? "bg-accent text-white shadow-sm" : "text-label-2 hover:text-label"
+            }`}
+          >
+            <YoutubeLogo size={14} weight={source === "youtube" ? "fill" : "bold"} />
+            <span>YouTube</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSource("spotify")}
+            className={`pressable flex items-center gap-1.5 rounded-[8px] px-3 py-1 text-caption font-medium transition-colors ${
+              source === "spotify" ? "bg-accent text-white shadow-sm" : "text-label-2 hover:text-label"
+            }`}
+          >
+            <SpotifyLogo size={14} weight={source === "spotify" ? "fill" : "bold"} />
+            <span>Spotify</span>
+          </button>
+        </div>
+
+        {/* Search / URL Entry with Autocomplete */}
+        <div className="relative w-full max-w-[380px]">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLaunch();
+            }}
+            className="flex w-full items-center gap-2 rounded-[12px] bg-fill-2 px-3 py-1.5 border border-separator shadow-sm focus-within:border-accent"
+          >
+            <MagnifyingGlass size={15} weight="bold" className="text-label-3 shrink-0" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowSuggest(true);
+              }}
+              onFocus={() => setShowSuggest(true)}
+              placeholder={
+                source === "youtube"
+                  ? t("YouTube durchsuchen oder Video-URL …")
+                  : t("Song, Künstler oder Playlist in Spotify …")
+              }
+              className="min-w-0 flex-1 bg-transparent text-caption text-label placeholder:text-label-4 focus:outline-none"
+            />
+            <Button disabled={!query.trim()} primary>
+              {source === "youtube" ? t("Abspielen") : t("In Spotify")}
+            </Button>
+          </form>
+
+          {showSuggest && suggestions.length > 0 && (
+            <div className="absolute top-full left-0 right-0 z-30 mt-1 flex flex-col overflow-hidden rounded-[12px] bg-elevated/95 backdrop-blur-xl border border-separator shadow-2xl p-1 text-start">
+              {suggestions.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleLaunch(item)}
+                  className="pressable flex w-full items-center gap-2 rounded-[8px] px-2.5 py-1.5 text-caption text-label hover:bg-fill-2 text-start truncate"
+                >
+                  <MagnifyingGlass size={12} weight="bold" className="text-label-3 shrink-0" />
+                  <span className="truncate">{item}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 mt-1">
+          <Button icon={PictureInPicture} onClick={() => void invoke("open_pip", {})}>
+            {t("Bild-in-Bild (PiP)")}
+          </Button>
+          <Button icon={MicrophoneStage} onClick={() => void invoke("lyrics_window_open", {})}>
+            {t("Songtexte")}
+          </Button>
+        </div>
+      </div>
+    </div>
+
   );
 }
 
