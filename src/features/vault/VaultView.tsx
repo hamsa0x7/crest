@@ -15,7 +15,7 @@ import {
   User,
   WarningCircle,
   type Icon,
-} from "@phosphor-icons/react";
+} from "../../ui/iconset";
 import { content, tick } from "../../design/motion";
 import { createStore } from "../../lib/store";
 import { HeaderActions, HeaderButton } from "../../notch/header";
@@ -49,9 +49,9 @@ export function VaultView() {
         <motion.div
           key="hidden"
           className="h-full"
-          initial={{ opacity: 0, filter: "blur(4px)" }}
-          animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-          exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: content.enter }}
+          exit={{ opacity: 0, transition: content.exit }}
         >
           <Empty
             icon={EyeSlash}
@@ -64,9 +64,9 @@ export function VaultView() {
         <motion.div
           key="vault"
           className="h-full"
-          initial={{ opacity: 0, filter: "blur(4px)" }}
-          animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-          exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: content.enter }}
+          exit={{ opacity: 0, transition: content.exit }}
         >
           <VaultContent />
         </motion.div>
@@ -113,6 +113,13 @@ function VaultContent() {
     return () => window.clearTimeout(id);
   }, [notice]);
 
+  /** Opens the add form; with Windows Hello saving needs an unlock, so ask first or the filled form would be lost to the prompt. */
+  const add = () => {
+    const open = async () => setScreen(kind === "password" ? { kind: "password", item: null, password: "" } : { kind: "totp" });
+    if (status?.hello && !status.unlocked) setPrompt(() => open);
+    else void open();
+  };
+
   let body: ReactNode;
   let key: string;
   if (!status) {
@@ -123,6 +130,16 @@ function VaultContent() {
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />
       </div>
+    );
+  } else if (status.busy) {
+    key = "busy";
+    body = (
+      <Empty
+        icon={WarningCircle}
+        title={t("Tresor gerade belegt")}
+        text={t("Ein anderes Programm liest die Datei gerade. Gleich noch einmal versuchen.")}
+        action={<Button onClick={() => void refreshVault()}>{t("Erneut versuchen")}</Button>}
+      />
     );
   } else if (status.unreadable) {
     key = "unreadable";
@@ -185,7 +202,7 @@ function VaultContent() {
         unlocked={status.unlocked}
         codesNeedPin={status.pinTotp}
         run={run}
-        onAdd={() => setScreen(kind === "password" ? { kind: "password", item: null, password: "" } : { kind: "totp" })}
+        onAdd={add}
         onEdit={(item) => void run(async () => setScreen({ kind: "password", item, password: await vault.reveal(item.id) }))}
       />
     );
@@ -205,7 +222,7 @@ function VaultContent() {
           </HeaderButton>
           <HeaderButton
             label={kind === "password" ? t("Passwort hinzufügen") : t("2FA hinzufügen")}
-            onClick={() => setScreen(kind === "password" ? { kind: "password", item: null, password: "" } : { kind: "totp" })}
+            onClick={add}
           >
             <Plus size={14} weight="bold" />
           </HeaderButton>
@@ -215,9 +232,9 @@ function VaultContent() {
         <motion.div
           key={key}
           className="flex min-h-0 flex-1 flex-col"
-          initial={{ opacity: 0, filter: "blur(4px)" }}
-          animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-          exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: content.enter }}
+          exit={{ opacity: 0, transition: content.exit }}
         >
           {body}
         </motion.div>
@@ -230,7 +247,7 @@ function VaultContent() {
             animate={{ opacity: 1, transform: "translateY(0px)", transition: content.enter }}
             exit={{ opacity: 0, transition: content.exit }}
           >
-            <span className="flex items-center gap-1.5 rounded-full bg-elevated px-3 py-1 text-caption text-label-2 shadow-[0_6px_18px_rgb(0_0_0/0.45)]">
+            <span className="flex items-center gap-1.5 rounded-full bg-elevated px-3 py-1 text-caption text-label-2 shadow-[0_6px_18px_rgb(0_0_0/0.45)] material:shadow-level3">
               <WarningCircle size={12} weight="bold" className="text-orange" />
               {notice}
             </span>
@@ -316,6 +333,7 @@ function List(props: {
       <div className="flex shrink-0 items-center gap-2">
         <Segmented
           id="vault-kind"
+          label={t("Tresor")}
           value={props.kind}
           onChange={props.setKind}
           options={[
@@ -380,10 +398,18 @@ function Row(props: { index: number; children: ReactNode; onClick?: () => void; 
   return (
     <motion.div
       role={props.onClick ? "button" : undefined}
+      tabIndex={props.onClick ? 0 : undefined}
       aria-label={props.label}
       onClick={props.onClick}
+      onKeyDown={(e) => {
+        // Only the row itself: Enter on one of its icon buttons must not copy.
+        if (props.onClick && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          props.onClick();
+        }
+      }}
       initial={{ opacity: 0, transform: "translateY(4px)" }}
-      animate={{ opacity: 1, transform: "translateY(0px)", transition: { ...content.enter, delay: 0.05 + props.index * 0.035 } }}
+      animate={{ opacity: 1, transform: "translateY(0px)", transition: { ...content.enter, delay: 0.05 + Math.min(props.index, 8) * 0.035 } }}
       className={`group flex h-11 items-center gap-2.5 rounded-[10px] px-2 hover:bg-fill-1 ${props.onClick ? "pressable cursor-pointer" : ""}`}
     >
       {props.children}
@@ -515,8 +541,11 @@ function Codes(props: { items: VaultItem[]; show: boolean; run: (a: () => Promis
         setCodes({ list, at });
         const next = Math.min(...list.map((c) => c.remaining), 30);
         timer = window.setTimeout(load, next * 1000 + 60);
-      } catch {
-        if (!cancelled) setCodes(null);
+      } catch (e) {
+        if (cancelled) return;
+        setCodes(null);
+        // A busy file clears by itself; "locked" needs the PIN, a retry would only fail again.
+        if (vaultError(e) !== "locked") timer = window.setTimeout(load, 2000);
       }
     };
     void load();

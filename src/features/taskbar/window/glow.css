@@ -1,0 +1,16 @@
+/* The search box's pixels (SearchGlow.tsx): the waves of light rise by half their layer every 4 s, on the compositor; still for reduced motion. */
+.search-glow-rise {
+  animation: search-glow-rise 4s linear infinite;
+}
+
+@keyframes search-glow-rise {
+  to {
+    translate: 0 -50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-glow-rise {
+    animation: none;
+  }
+}
