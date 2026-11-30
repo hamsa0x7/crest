@@ -41,7 +41,7 @@ import { calculateFerrofluidStretch, calculateIdleSag } from "./ferrofluid";
 import { subscribeSpectrum } from "../platform/audio";
 import { lastGood } from "../features/weather/store";
 import { notchLocked, lockFeedback, pulseLockFeedback, toggleLock } from "./lock";
-import { CompanionEyes } from "./CompanionEyes";
+import { Eyes } from "./eyes/Eyes";
 import type { GlassMode } from "./glass/GlassLayer";
 import { barInk, barRect, useBarDrop, usePlainDrop } from "./glass/bar";
 import { CLOSE_SETTLE_MS, HUD_LIVE_LINGER_MS, SNAPSHOT_STALE_MS, dockNeed, dropLens, glassAllowed, glassShape, liveNeed, snapshotLead } from "./glass/params";
@@ -75,7 +75,6 @@ import { useHue, useIconColors, type Hue } from "../features/themes/hues";
 import { HUE_PILL, plusInk } from "../features/themes/themes";
 import { recording } from "../features/capture/store";
 import { plugins } from "../features/plugins/store";
-import { ExtensionOverlays, extensionStore, isExtensionEnabled, resolveTabs } from "../extensions";
 import { viewMetrics, viewZoom } from "./viewZoom";
 import { CoverBackdrop, coverBackdrop } from "../features/now-playing/CoverBackdrop";
 import { NotchContextMenu } from "./NotchContextMenu";
@@ -128,7 +127,7 @@ export function Notch() {
 
   // Audio frequency equalizer spikes subscription
   useEffect(() => {
-    if (!isExtensionEnabled("ferrofluid") || !displaySettings.ferrofluidSpikes || status === "open" || !np?.isPlaying) {
+    if (!displaySettings.ferrofluidSpikes || status === "open" || !np?.isPlaying) {
       setSpikes([]);
       return;
     }
@@ -227,9 +226,7 @@ export function Notch() {
   const alert = idleLine && (urgent || statusOn || popped);
   // Plugin tools exist once their list has been read.
   plugins.use();
-  extensionStore.use();
-  const enabledTools = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
-  const visible = resolveTabs(enabledTools);
+  const visible = toolSettings.filter((t) => t.enabled).map((t) => findTab(t.id)).filter((t): t is NotchTab => !!t);
   const { tabId } = nav.use();
   // Hidden tool active (e.g. just disabled) → first visible one.
   const tab = pageTabs.find((t) => t.id === tabId) ?? visible.find((t) => t.id === tabId) ?? visible[0] ?? tabs[0];
@@ -460,7 +457,6 @@ export function Notch() {
 
   const secondaryActivity = activities[1] ?? null;
   const splitActive =
-    isExtensionEnabled("satellite-bubble") &&
     displaySettings.satelliteBubble !== false &&
     activities.length >= 2 &&
     status !== "open" &&
@@ -857,7 +853,7 @@ export function Notch() {
           sticky.onPointerMove(e);
           if (status !== "open") {
             pointed.current = { tool: partTarget(e), at: Date.now() };
-            if (isExtensionEnabled("ferrofluid") && displaySettings.ferrofluidStretch && edge === "top") {
+            if (displaySettings.ferrofluidStretch && edge === "top") {
               const rect = e.currentTarget.getBoundingClientRect();
               const px = e.clientX - rect.left;
               const py = e.clientY - rect.top;
@@ -925,19 +921,19 @@ export function Notch() {
           refractiveHighlight={displaySettings.refractiveHighlight}
           shaking={shaking}
           lockFeedback={lockFeedbackVal}
-          ferrofluidStretch={isExtensionEnabled("ferrofluid") && displaySettings.ferrofluidStretch}
+          ferrofluidStretch={displaySettings.ferrofluidStretch}
           stretchOffset={stretchOffset}
           stretchX={stretchX}
           sagOffset={sagOffset}
-          spikes={isExtensionEnabled("ferrofluid") ? spikes : []}
-          dropletBead={isExtensionEnabled("ferrofluid") && displaySettings.dropletBead}
-          weatherDrips={isExtensionEnabled("ferrofluid") && displaySettings.weatherDrips}
+          spikes={spikes}
+          dropletBead={displaySettings.dropletBead}
+          weatherDrips={displaySettings.weatherDrips}
           isPrecipitating={isPrecipitating}
           precipType={precipType}
         >
           {isTucked && status !== "open" && displaySettings.tuckStyle === "eyes" ? (
             <div className="absolute inset-0 flex items-center justify-center">
-              <CompanionEyes glowColor={accent} />
+              <Eyes paused={false} />
             </div>
           ) : (
             <>
@@ -1045,8 +1041,6 @@ export function Notch() {
             />
           )}
         </AnimatePresence>
-
-        <ExtensionOverlays />
 
         {editing && status !== "open" && <ClosedResizeBar style={style} edge={edge} />}
       </motion.div>

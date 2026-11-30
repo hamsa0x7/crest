@@ -61,6 +61,10 @@ export interface TaskbarSettings {
   autoHide: boolean;
   /** With autoHide, only the bar of the screen where the app in front is slides away; the others stay (Rust front.rs `may_slide`, #97). */
   activeScreenOnly: boolean;
+  /** How the auto-hidden bar goes and comes back: it slides, or it slides and fades (#110). */
+  hideMotion: "slide" | "fade";
+  /** Start, the apps and Windows' buttons grow as a dock's icons under the pointer; off, they only lift, as with reduced motion (#110). */
+  magnify: boolean;
   zones: Record<Zone, BarItem[]>;
   height: number;
   iconSize: number;
@@ -98,6 +102,8 @@ export interface TaskbarSettings {
   wheelVolume: boolean;
   /** The battery's percentage after it, in Stato and the Battery widget's Classic version. */
   batteryPercent: boolean;
+  /** How Stato draws the network, the volume and the battery, each in its own style (STATUS_STYLES). */
+  statusIcons: StatusIcons;
   /** A shape other than Docked keeps its room in the work area all the same, its gaps included (bar.rs `strip`, #108). */
   keepClear: boolean;
   /** A faint glow of colour along the search panel's edge (window/SearchGlow.tsx). */
@@ -157,6 +163,8 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   enabled: false,
   autoHide: false,
   activeScreenOnly: false,
+  hideMotion: "slide",
+  magnify: true,
   zones: { left: [], center: ["start", "apps"], right: ["weather", "tray", "status", "clock", "crest"] },
   height: 44,
   iconSize: 24,
@@ -183,6 +191,7 @@ export const TASKBAR_DEFAULTS: TaskbarSettings = {
   windowCount: false,
   wheelVolume: false,
   batteryPercent: true,
+  statusIcons: { net: "apple", sound: "apple", battery: "apple" },
   keepClear: false,
   searchGlow: true,
   allScreens: true,
@@ -225,9 +234,23 @@ export const TOOL_BUTTONS: readonly string[] = [...TOOL_IDS.filter((id) => !WIDG
 /** Every item a zone may hold. */
 const ITEMS: string[] = [...FIXED_ITEMS, "crest", "tray", "status", ...PART_IDS, ...TOOL_BUTTONS.map((id) => `tool:${id}`), ...SYS_IDS.map((id) => `sys:${id}`)];
 
+/** Stato's styles: as on an iPhone and a Mac, as on Windows 11, Crest's icon set (Phosphor or Material, as the theme), or cells lit as
+ *  the Battery widget's Cells version. */
+export const STATUS_STYLES = ["apple", "windows", "icons", "cells"] as const;
+export type StatusStyle = (typeof STATUS_STYLES)[number];
+/** Stato's three glyphs, each in a style of its own. */
+export type StatusIcons = Record<"net" | "sound" | "battery", StatusStyle>;
+const styleOf = (v: unknown): StatusStyle | null => (STATUS_STYLES.includes(v as StatusStyle) ? (v as StatusStyle) : null);
+/** Each glyph's saved style, else the one style saved before there were three (`legacy`), else iPhone and Mac. */
+function statusIcons(v: unknown, legacy: unknown): StatusIcons {
+  const o = (isObj(v) ? v : {}) as Record<string, unknown>, base = styleOf(legacy) ?? "apple";
+  return { net: styleOf(o.net) ?? base, sound: styleOf(o.sound) ?? base, battery: styleOf(o.battery) ?? base };
+}
+
 /** The versions a widget offers on the bar, today's first; the id stays bare in the zones, so the fit, the sources and `barParts` do not change. */
 export type WidgetVariants = {
   weather: "temp" | "icon" | "condition" | "hours" | "details" | "forecast" | "sun";
+  github: "today" | "overview";
   clock: "digital" | "analog" | "zones" | "flip" | "segment" | "weather";
   readings: "dials" | "bars" | "line" | "net";
   timer: "countdown" | "ring";
@@ -247,9 +270,12 @@ export type WidgetVariants = {
   timeline: "fullday" | "ahead";
   wallpaper: "thumb" | "keys";
   crypto: "coin" | "stock" | "portfolio";
+  revenue: "today" | "month" | "mrr";
+  cloudflare: "visits" | "traffic" | "workers";
 };
 export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVariants[K][] } = {
   weather: ["temp", "icon", "condition", "hours", "details", "forecast", "sun"],
+  github: ["today", "overview"],
   clock: ["digital", "analog", "zones", "flip", "segment", "weather"],
   readings: ["dials", "bars", "line", "net"],
   timer: ["countdown", "ring"],
@@ -269,6 +295,8 @@ export const WIDGET_VARIANTS: { [K in keyof WidgetVariants]: readonly WidgetVari
   timeline: ["fullday", "ahead"],
   wallpaper: ["thumb", "keys"],
   crypto: ["coin", "stock", "portfolio"],
+  revenue: ["today", "month", "mrr"],
+  cloudflare: ["visits", "traffic", "workers"],
 };
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -296,6 +324,8 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     enabled: s.enabled === true,
     autoHide: s.autoHide === true,
     activeScreenOnly: s.activeScreenOnly === true,
+    hideMotion: s.hideMotion === "fade" ? "fade" : "slide",
+    magnify: s.magnify !== false,
     zones,
     height: within(s.height, HEIGHT, d.height),
     iconSize: within(s.iconSize, ICON, d.iconSize),
@@ -325,6 +355,7 @@ export function normalizeTaskbar(v: unknown): TaskbarSettings {
     windowCount: s.windowCount === true,
     wheelVolume: s.wheelVolume === true,
     batteryPercent: s.batteryPercent !== false,
+    statusIcons: statusIcons(s.statusIcons, s.statusStyle),
     keepClear: s.keepClear === true,
     searchGlow: s.searchGlow !== false,
     allScreens: s.allScreens !== false,
@@ -359,6 +390,12 @@ export const trayOnBar = (zones: Record<Zone, BarItem[]>): boolean => ZONES.some
 
 /** Whether a zone holds the Battery widget: Stato and the bar's Hardware widget then leave their battery out, one on the bar is enough. */
 export const batteryOnBar = (zones: Record<Zone, BarItem[]>): boolean => ZONES.some((z) => zones[z].includes("battery"));
+
+/**
+ * Whether the Battery widget shows on a bar that is on: the battery then shows there alone, Stato, the Hardware widget and the
+ * closed notch's readings leave theirs out. The charger's and the low battery's alerts still show.
+ */
+export const batteryWidgetShows = (t: Pick<TaskbarSettings, "enabled" | "zones">): boolean => t.enabled && batteryOnBar(t.zones);
 
 /** Whether the spy that records the tray's icons runs: while the bar is on and a zone holds the tray; otherwise Explorer keeps the tray alone. */
 export const trayWanted = (t: TaskbarSettings): boolean => t.enabled && trayOnBar(t.zones);

@@ -4,13 +4,11 @@ import { isNative } from "../../platform/native";
 import { demo } from "../../dev/showcase-data";
 import type { StagedPlugin } from "../../platform/services";
 import { settings } from "../../settings/store";
-import { Button, Group, Row, Segmented, Switch } from "../../ui/controls";
+import { Button, Group, Row, Switch } from "../../ui/controls";
 import { t } from "../../i18n";
 import { iconFor } from "./icons";
 import { toolId, type PluginManifest } from "./model";
 import { cancelInstall, confirmInstall, install, pickPlugin, plugins, refreshPlugins, removePlugin, setPluginEnabled } from "./store";
-import { MarketplaceView } from "./MarketplaceView";
-import { isExtensionEnabled } from "../../extensions";
 
 /** Install errors from Rust (plugins.rs), some with the file name after a colon. */
 const errors: Record<string, string> = {
@@ -60,7 +58,6 @@ export function PluginSettings() {
   const list = plugins.use();
   const tools = settings.use().tools;
   const state = install.use();
-  const [tab, setTab] = useState<"installed" | "marketplace">("installed");
   const [removing, setRemoving] = useState<string | null>(null);
   useEffect(() => void refreshPlugins(), []);
 
@@ -72,32 +69,11 @@ export function PluginSettings() {
     );
   }
 
-  const canMarketplace = isExtensionEnabled("plugin-marketplace");
-  const currentTab = canMarketplace ? tab : "installed";
-
   return (
     <>
       <Group title={t("Plugins")} id="settings-plugins">
-        {canMarketplace && (
-          <Row icon="apps" label={t("Ansicht")}>
-            <Segmented
-              id="plugins-tab"
-              label={t("Ansicht")}
-              value={currentTab}
-              options={[
-                { value: "installed", label: `${t("Installiert")} (${list.length})` },
-                { value: "marketplace", label: t("Marketplace") },
-              ]}
-              onChange={setTab}
-              size="sm"
-            />
-          </Row>
-        )}
-
         {state.phase === "confirm" && state.staged ? (
           <Confirm staged={state.staged} error={state.error} />
-        ) : canMarketplace && currentTab === "marketplace" ? (
-          <MarketplaceView />
         ) : (
           <>
             {list.map((m) => {

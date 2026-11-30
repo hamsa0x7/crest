@@ -65,6 +65,17 @@ use crate::screen_policy::{self, Behavior, Rules};
 
 #[cfg(windows)]
 const POLL: Duration = Duration::from_millis(400);
+/// The poll's thread, so Start showing or hiding (taskbar/start.rs) runs it at once: the bars come up with Start, not a poll later.
+#[cfg(windows)]
+static POLLER: std::sync::OnceLock<thread::Thread> = std::sync::OnceLock::new();
+
+/// Runs the display poll now rather than at its next tick.
+#[cfg(windows)]
+pub(crate) fn wake() {
+    if let Some(t) = POLLER.get() {
+        t.unpark();
+    }
+}
 
 #[derive(Default)]
 pub struct DisplayState {
@@ -146,6 +157,21 @@ pub struct Config {
     /// "Behind other windows" (the Window page): the notch rests under every window, on the desktop (`rests_below`).
     #[serde(default)]
     behind: bool,
+    /// Keep room for the notch (#63, Windows): the monitors that keep a strip on the notch's edge and how far the closed notch
+    /// reaches in there (src/notch/room.ts); empty with the option off.
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    strips: Vec<Room>,
+}
+
+/// One monitor's strip in Config: how far the closed notch reaches in from its edge, CSS px, and whether that edge is the top one.
+/// The chosen closed look's edge, which `edge` (the look shown now) may not be.
+#[derive(Clone, Deserialize)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Room {
+    monitor: String,
+    reach: f64,
+    top: bool,
 }
 
 /// `line` and `y` of Config for one monitor.
@@ -176,6 +202,7 @@ impl Default for Config {
             along: 0.0,
             depth: 0.0,
             behind: false,
+            strips: Vec::new(),
         }
     }
 }
@@ -262,8 +289,17 @@ pub fn display_monitors(window: WebviewWindow, state: State<'_, DisplayState>) -
         .map(|(name, m)| {
             let scale = m.scale_factor() * zoom;
             let wa = m.work_area();
+            let (wx, wy, ww, wh) = (wa.position.x, wa.position.y, wa.size.width as i32, wa.size.height as i32);
+            // Without the notch's own strips, so it keeps hanging from the edge it had (notch_strip.rs).
+            #[cfg(windows)]
+            let (wx, wy, ww, wh) = {
+                let (p, s) = (m.position(), m.size());
+                let monitor = RECT { left: p.x, top: p.y, right: p.x + s.width as i32, bottom: p.y + s.height as i32 };
+                let r = crate::notch_strip::with_own(monitor, RECT { left: wx, top: wy, right: wx + ww, bottom: wy + wh });
+                (r.left, r.top, r.right - r.left, r.bottom - r.top)
+            };
             let primary = primary == Some(*m.position());
-            let (work_top, work_height) = ((wa.position.y - m.position().y) as f64 / scale, wa.size.height as f64 / scale);
+            let (work_top, work_height) = ((wy - m.position().y) as f64 / scale, wh as f64 / scale);
             #[cfg(windows)]
             let (work_top, work_height) = crate::taskbar::bar::band_off(top, (work_top, work_height), band);
             MonitorInfo {
@@ -272,8 +308,8 @@ pub fn display_monitors(window: WebviewWindow, state: State<'_, DisplayState>) -
                 height: m.size().height as f64 / scale,
                 work_top,
                 work_height,
-                work_left: (wa.position.x - m.position().x) as f64 / scale,
-                work_width: wa.size.width as f64 / scale,
+                work_left: (wx - m.position().x) as f64 / scale,
+                work_width: ww as f64 / scale,
                 name,
             }
         })
@@ -294,6 +330,8 @@ pub fn display_apply(mut config: Config, window: WebviewWindow, state: State<'_,
     };
     let zoom = config.zoom;
     hit.set_edge(&config.edge);
+    #[cfg(windows)]
+    crate::notch_strip::wish(config.strips.iter().map(|r| (r.monitor.clone(), r.reach)).collect(), zoom, config.strips.first().is_none_or(|r| r.top));
     *state.config.lock().unwrap() = config;
     // The window's size follows the edge and the zoom in `place`.
     if zoomed {
@@ -326,6 +364,7 @@ pub fn display_rescale(window: WebviewWindow, state: State<'_, DisplayState>) {
     #[cfg(windows)]
     {
         crate::taskbar::bar::place(window.app_handle());
+        // The notch's strips too (reserve.rs `refresh`).
         crate::taskbar::reserve::refresh();
     }
     let _ = window.emit("notch://monitors", ());
@@ -768,6 +807,13 @@ fn sync(app: &AppHandle) {
     if hide {
         let _ = window.hide();
     } else {
+        // Without taking activation: shown by a rule or the hotkey, the notch must leave the keyboard, and the rules, on the app in
+        // front (#111). tao's show activates the window.
+        #[cfg(windows)]
+        if let Ok(hwnd) = window.hwnd() {
+            let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE) };
+        }
+        #[cfg(not(windows))]
         let _ = window.show();
         restack(app);
         // Let the click-through state be set again after show() (the poll caches the old one).
@@ -870,8 +916,10 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
         let (mut front, mut behind) = (Known::default(), Known::default());
         // What each other monitor's window was last known as: its frontmost window and the one behind it.
         let mut aside: std::collections::HashMap<isize, (Known, Known)> = Default::default();
+        let _ = POLLER.set(thread::current());
         loop {
-            thread::sleep(POLL);
+            // POLL, or less when `wake` comes first.
+            thread::park_timeout(POLL);
             // Screen off or suspending (standby.rs): the windows and monitors are not read until it is back.
             if crate::standby::asleep() {
                 continue;
@@ -882,7 +930,7 @@ pub fn spawn(app: AppHandle, window: WebviewWindow) {
                 (c.rules.clone(), c.gaming, c.mode == "all")
             };
             let foreground = unsafe { GetForegroundWindow() };
-            ruled = ruled_front(foreground, crate::taskbar::screens::is_bar(foreground.0 as isize), ruled);
+            ruled = ruled_front(foreground, own, crate::taskbar::screens::is_bar(foreground.0 as isize), ruled);
             let monitor = unsafe { MonitorFromWindow(own, MONITOR_DEFAULTTONEAREST) };
             let fg = read_foreground(ruled, own, monitor, &mut front);
             // Looked up only where it can matter: nothing in front fills the monitor.
@@ -1013,10 +1061,11 @@ impl Known {
 }
 
 #[cfg(windows)]
-/// The window the rules read: the one in front, unless that is one of Crest's bars (`is_bar`), which a click on it or one of its
-/// menus brings to front. The rules then stay on the window in front `before` it, as the bars' lists do (tasks.rs).
-fn ruled_front(foreground: HWND, is_bar: bool, before: HWND) -> HWND {
-    if is_bar { before } else { foreground }
+/// The window the rules read: the one in front, unless that is one of Crest's bars (`is_bar`) or the notch's own window (`own`),
+/// which a click on it or one of its menus brings to front. The rules then stay on the window in front `before` it, as the bars'
+/// lists do (tasks.rs): read as the window in front, the notch would answer for whatever is behind it (#111).
+fn ruled_front(foreground: HWND, own: HWND, is_bar: bool, before: HWND) -> HWND {
+    if is_bar || foreground == own { before } else { foreground }
 }
 
 #[cfg(windows)]
@@ -1359,11 +1408,15 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn the_bar_in_front_leaves_the_rules_on_the_window_before_it() {
+    fn the_bar_or_the_notch_in_front_leaves_the_rules_on_the_window_before_it() {
         let h = |n: isize| HWND(n as _);
-        assert_eq!(ruled_front(h(7), false, h(5)), h(7)); // an app in front
-        assert_eq!(ruled_front(h(9), true, h(7)), h(7)); // a bar clicked, or one of its menus open
-        assert_eq!(ruled_front(h(0), false, h(7)), h(0)); // nothing in front
+        let own = h(3);
+        assert_eq!(ruled_front(h(7), own, false, h(5)), h(7)); // an app in front
+        assert_eq!(ruled_front(h(9), own, true, h(7)), h(7)); // a bar clicked, or one of its menus open
+        // The notch clicked or activated: read as the window in front, a dialog over a maximized app with a hide rule would hide it,
+        // and the dialog back in front would show it again (#111).
+        assert_eq!(ruled_front(own, own, false, h(7)), h(7));
+        assert_eq!(ruled_front(h(0), own, false, h(7)), h(0)); // nothing in front
     }
 
     // The ex styles tao and hit_test give a bar or the notch while click-through (read on the PC), the notch taking the pointer,

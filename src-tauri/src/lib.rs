@@ -36,7 +36,10 @@ mod file_search;
 #[cfg(windows)]
 mod fps;
 mod github;
+mod map_tiles;
 mod leetcode;
+mod stripe;
+mod cloudflare;
 mod hit_test;
 mod idle;
 #[cfg(windows)]
@@ -54,6 +57,8 @@ mod memory;
 mod mirror;
 #[cfg(windows)]
 mod mixer;
+#[cfg(windows)]
+mod notch_strip;
 #[cfg(windows)]
 mod notice_sound;
 #[cfg(windows)]
@@ -170,7 +175,7 @@ pub(crate) fn own_page(url: &tauri::Url) -> bool {
 /// What the settings window may not call: commands that act on the window calling them (its hit zone, its focus, its
 /// glass) or apply the settings to the system. The notch applies what the settings window saves, so only it does that.
 const SETTINGS_DENIED: &[&str] = &[
-    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "memory_low", "hotkeys_apply",
+    "display_apply", "keyboard_focus", "set_hit_rect", "set_pet_rect", "set_pinned", "set_passthrough", "notch_pointer", "memory_low", "hotkeys_apply",
     "launcher_shortcuts", "launcher_add_file", "clipboard_mode", "tray_texts", "media_pin", "status_configure", "status_bar", "notices_configure",
     "notices_banners", "notices_sounds", "discord_configure", "downloads_configure", "sharing_hide", "keep_awake_set",
     "mirror_picture_set", "glass_backdrop", "glass_live_start", "glass_live_stop", "glass_live_exclude", "display_alert",
@@ -183,7 +188,7 @@ const SETTINGS_DENIED: &[&str] = &[
     "taskbar_window_order", "taskbar_end_task", "taskbar_decor", "taskbar_decor_images", "taskbar_disks", "taskbar_disk_open",
     "taskbar_disk_scan", "taskbar_disk_scan_stop", "screentime_set", "wallpaper_set", "wallpaper_step", "wallpaper_fit", "wallpaper_folder",
     "wallpaper_pack_download", "wallpaper_pack_remove", "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot",
-    "taskbar_hotspot_set",
+    "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
 ];
 
 /// What the bar may call: its own hit zones, window list and window in front, listing and starting apps, pinning a listed window,
@@ -196,7 +201,7 @@ const SETTINGS_DENIED: &[&str] = &[
 /// (taskbar/taskband.rs), the quick panel's Wi-Fi page (taskbar/wifi.rs) and its
 /// Bluetooth page (taskbar/bluetooth.rs), the window previews over an app's button (taskbar/preview.rs), the jump list of an
 /// app's menu and its rows opened, and the Recently opened button's list (taskbar/jumplist.rs), the keyboard after one of its Windows keys (`taskbar_focus`), the Recycle Bin
-/// (taskbar/recycle.rs), the drives of its disk space widget, opening one, ejecting one and its Scan now (taskbar/disks.rs), the window and group menus and the previews' order (taskbar/tasks.rs),
+/// (taskbar/recycle.rs), the map tiles under its Weather's rain map (map_tiles.rs), the drives of its disk space widget, opening one, ejecting one and its Scan now (taskbar/disks.rs), the window and group menus and the previews' order (taskbar/tasks.rs),
 /// the desktop's icons and the mobile hotspot of its Windows buttons (taskbar/toggles.rs), the app icons of its Unread widget (`notices_icon`), and what the notch's
 /// tools in its panel read or do on a click, the Converter's public rates among them (`portfolio_prices`), and the pinned tools that run
 /// there whole: the Depot's accounts (never a key's value), Agents, Colour's picker, the Clipboard's history, Ask's chat, the Launcher's
@@ -210,6 +215,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_slid", "glass_live_supported", "glass_live_exclude", "glass_live_start", "glass_live_stop", "status_seed",
     "taskbar_panel", "taskbar_ask", "taskbar_hello", "taskbar_calendar", "translate_status", "taskbar_shell", "taskbar_settings",
     "calendar_open_link", "github_open_profile", "leetcode_open_profile", "discord_action", "usage_tokens",
+    "stripe_open_dashboard", "cloudflare_open_dashboard", "map_tile",
     "notices_open_app", "notices_copy_code", "notices_icon",
     "power_plans", "power_plan_set", "system_icon", "system_ipconfig", "system_battery_report", "reveal_file", "ports_list", "ports_open", "ports_end",
     "convert_probe", "file_preview", "open_path", "copy_files", "shelf_drag_out", "clipboard_paste_files", "shelf_clipboard_text",
@@ -223,7 +229,7 @@ const TASKBAR_ALLOWED: &[&str] = &[
     "taskbar_preview", "taskbar_pin_window", "taskbar_launch_window", "taskbar_reveal", "taskbar_input", "taskbar_app_volume",
     "taskbar_jump_list", "taskbar_jump_open", "taskbar_recent", "taskbar_focus", "taskbar_recycle", "taskbar_recycle_do", "taskbar_window_menu", "taskbar_arrange",
     "taskbar_window_order", "taskbar_disks", "taskbar_disk_open", "taskbar_disk_scan", "taskbar_disk_scan_stop", "taskbar_eject",
-    "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set",
+    "taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set",
     "secret_has", "portfolio_fetch", "portfolio_record", "agents_list", "colour_pick",
     "clipboard_list", "clipboard_copy", "clipboard_paste", "clipboard_preview", "clipboard_text", "clipboard_delete", "clipboard_clear",
     "clipboard_read", "clipboard_open_qr",
@@ -344,6 +350,7 @@ pub fn taskbar_guard(pid: &str) -> i32 {
 #[cfg(windows)]
 pub fn restore_taskbar() {
     taskbar::explorer::restore();
+    taskbar::explorer::give_back_notch();
     // No Explorer restart: Crest still runs and holds the keys; Windows has them again from the next sign-in.
     taskbar::keys::restore_value();
 }
@@ -399,6 +406,11 @@ pub fn run() {
         .manage(usage::UsageState::default())
         .manage(display::DisplayState::default())
         .manage(github::GithubState::default())
+        .manage(github::OverviewState::default())
+        .manage(stripe::SalesState::default())
+        .manage(stripe::PlansState::default())
+        .manage(cloudflare::ZoneStatsState::default())
+        .manage(cloudflare::WorkerStatsState::default())
         .manage(leetcode::LeetcodeState::default())
         .manage(calendar::CalendarState::default())
         .manage(plugins::PluginsState::default())
@@ -414,6 +426,7 @@ pub fn run() {
             hit_test::set_pet_rect,
             hit_test::set_pinned,
             hit_test::set_passthrough,
+            hit_test::notch_pointer,
             idle::idle_seconds,
             screentime::screentime_set,
             screentime::screentime_days,
@@ -738,6 +751,14 @@ pub fn run() {
             #[cfg(windows)]
             taskbar::toggles::taskbar_hotspot_set,
             #[cfg(windows)]
+            taskbar::toggles::taskbar_toggles,
+            #[cfg(windows)]
+            taskbar::toggles::taskbar_airplane_set,
+            #[cfg(windows)]
+            taskbar::toggles::taskbar_night_set,
+            #[cfg(windows)]
+            taskbar::toggles::taskbar_dnd_set,
+            #[cfg(windows)]
             taskbar::tasks::taskbar_all_desktops,
             #[cfg(windows)]
             taskbar::tasks::taskbar_end_task,
@@ -822,7 +843,16 @@ pub fn run() {
             #[cfg(windows)]
             taskbar::screens::taskbar_spread,
             github::github_contributions,
+            github::github_overview,
+            map_tiles::map_tile,
             github::github_open_profile,
+            stripe::stripe_sales,
+            stripe::stripe_plans,
+            stripe::stripe_open_dashboard,
+            cloudflare::cloudflare_zones,
+            cloudflare::cloudflare_zone_stats,
+            cloudflare::cloudflare_workers,
+            cloudflare::cloudflare_open_dashboard,
             leetcode::leetcode_stats,
             leetcode::leetcode_open_profile,
             calendar::calendar_fetch,
@@ -1026,6 +1056,9 @@ pub fn run() {
             // bar's first hide, which runs it first when it comes earlier.
             #[cfg(windows)]
             std::thread::spawn(taskbar::explorer::restore_at_start);
+            // Keep room for the notch (#63); its first round also removes the strips a run that ended without it left.
+            #[cfg(windows)]
+            notch_strip::start();
             // The bar's own pins, for a launch or the settings window's icons while the bar is off.
             #[cfg(windows)]
             taskbar::ownpins::load(app.handle());
@@ -1058,6 +1091,7 @@ pub fn run() {
 fn on_exit(app: &AppHandle) {
     // First, before a recording's finish can wait 5 s.
     taskbar::shutdown();
+    notch_strip::shutdown();
     taskbar::keys::on_exit(app);
     // A recording still running when Crest quits is finished, so the file is complete.
     capture::finish_on_exit(app);
@@ -1523,7 +1557,12 @@ mod tests {
         assert!(ok("taskbar", "calendar_open_link") && ok("taskbar", "github_open_profile") && ok("taskbar", "leetcode_open_profile"));
         assert!(ok("taskbar", "discord_action") && ok("taskbar", "usage_tokens"));
         // What those tools show is fetched by the notch alone; the bar's Refresh and Retry ask it (taskbar_ask).
-        assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "leetcode_stats"));
+        assert!(!ok("taskbar", "usage_fetch") && !ok("taskbar", "github_contributions") && !ok("taskbar", "github_overview") && !ok("taskbar", "leetcode_stats"));
+        // The Revenue and Cloudflare widgets: the bar opens their dashboards, the notch alone reads the accounts.
+        assert!(ok("taskbar", "stripe_open_dashboard") && ok("taskbar", "cloudflare_open_dashboard"));
+        // The rain map in a bar's Weather reads its own tiles; the settings window shows no map.
+        assert!(ok("taskbar", "map_tile") && ok("taskbar-1", "map_tile") && ok("notch", "map_tile"));
+        assert!(["stripe_sales", "stripe_plans", "cloudflare_zones", "cloudflare_zone_stats", "cloudflare_workers"].iter().all(|c| !ok("taskbar", c) && !ok("taskbar-1", c) && ok("notch", c)));
         assert!(!ok("taskbar", "calendar_fetch") && !ok("taskbar", "discord_state"));
         // Usage's renew runs in the notch's terminal: the bar never starts or types into a shell.
         assert!(!ok("taskbar", "terminal_info") && !ok("taskbar", "terminal_start") && !ok("taskbar", "terminal_write") && !ok("taskbar", "terminal_kill"));
@@ -1658,7 +1697,7 @@ mod tests {
         // The Unread widget's app icons: an icon is no data to keep from the bar.
         assert!(ok("taskbar", "notices_icon") && ok("taskbar-1", "notices_icon"));
         // The desktop's icons, ejecting a drive and the hotspot: the bars' Windows buttons, never the settings window's.
-        for c in ["taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot", "taskbar_hotspot_set"] {
+        for c in ["taskbar_desktop_icons", "taskbar_desktop_icons_set", "taskbar_eject", "taskbar_hotspot", "taskbar_hotspot_set", "taskbar_toggles", "taskbar_airplane_set", "taskbar_night_set", "taskbar_dnd_set"] {
             assert!(ok("taskbar", c) && ok("taskbar-1", c) && ok("notch", c) && !ok("settings", c) && !ok("timer", c), "{c}");
         }
     }

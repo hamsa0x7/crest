@@ -1,7 +1,6 @@
 import { createStore, setAside } from "../lib/store";
 import { setAcousticsProvider } from "../lib/sound";
 import { isLinux, noWinApis } from "../platform/native";
-import { bindSettingsSync } from "../extensions/registry.ts";
 import { isLanguage, type LanguageSetting } from "../i18n/core";
 import type { AlarmDuration, AlarmSound } from "../lib/sound";
 import { CLOSED_DEFAULTS, normalizeClosed, type ClosedSettings } from "../notch/row/parts";
@@ -9,10 +8,12 @@ import type { RimPreset, RimEffect } from "../notch/rim";
 import { normalizeClockLook, normalizeLook, normalizeLookColor, type ClockLook, type LookColor, type TimerLook } from "../features/timer/looks";
 import { normalizeFocusSound, type FocusSound } from "../features/timer/focusSound";
 import { WATER_DEFAULTS, normalizeWater, type WaterConfig } from "../features/water/water";
+import { BRIGHTNESS_STEP_DEFAULT, normalizeBrightnessStep, type BrightnessStep } from "../features/overview/brightness";
 import { OVERVIEW_PARTS_DEFAULT, normalizeOverviewParts, type OverviewParts } from "../features/overview/parts";
 import { normalizeCards, USAGE_CARDS_DEFAULTS, type UsageCards } from "../features/usage/cards";
 import { THEME_DEFAULTS, legacyIconColors, normalizeThemeSettings, type ThemeSettings } from "../features/themes/themes";
 import type { ColorScheme } from "../features/system/levels";
+import { normalizeInterval, type Interval } from "../features/system/interval";
 import { normalizeFavorites, normalizeIconSize, type Favorite, type LauncherIconSize } from "../features/launcher/apps";
 import { NOTICE_DEFAULTS, normalizeNotices, type NoticeSettings } from "../features/notices/rules";
 import { WINDOW_DEFAULTS, normalizeWindow, type WindowSettings } from "../features/window/model";
@@ -21,9 +22,11 @@ import { normalizeMonitorMode, type MonitorMode } from "../notch/follow";
 import { CALENDAR_DEFAULTS, normalizeCalendar, type CalendarSettings } from "../features/calendar/model";
 import { CLOSED_SIZE_DEFAULTS, fitCapsuleTop, normalizeClosedSize, normalizeLineColor, type ClosedSize, type LineColor } from "../notch/collapsed";
 import { DEFAULT_OFF, TOOL_IDS } from "./tools";
+import { normalizeRainRadius, type RainRadius } from "../features/weather/rain";
 import { LYRIC_SOURCE_DEFAULTS, normalizeSources, type LyricSourceSetting } from "../features/now-playing/lyricSources";
 import { normalizeSearch, type SearchSetting } from "../features/overview/search";
 import { TASKBAR_DEFAULTS, normalizeTaskbar, type TaskbarSettings } from "../features/taskbar/model";
+import { normalizeCloudflare, type CloudflareZone } from "../features/cloudflare/cloudflare";
 import { WALLPAPER_DEFAULTS, normalizeWallpapers, type WallpaperSettings } from "../features/wallpapers/model";
 
 export type AskProvider = "openrouter" | "openai" | "anthropic" | "custom";
@@ -51,6 +54,8 @@ export interface Settings {
   ask: { provider: AskProvider; configs: Record<AskProvider, AskProviderConfig> };
   /** `auto` = detected via IP (again on every start); a picked location stays. */
   weather: { name: string; detail?: string; lat: number; lon: number; auto?: boolean } | null;
+  /** How far Weather's rain map reaches from the place, in km (its own picker, RainMap.tsx). */
+  rainRadius: RainRadius;
   /**
    * Display: always on top or hidden in fullscreen; monitor name (null = primary);
    * `offset` = horizontal offset from the center in CSS px (set by dragging).
@@ -74,6 +79,12 @@ export interface Settings {
     idleStyle: "notch" | "capsule" | "line";
     /** The line's colour wherever it shows (closed, in focus mode, under a window rule): the closed notch's, white or the accent (#87). */
     lineColor: LineColor;
+    /** The equalizer and the scrolling texts move even with the system's animations off (design/still.ts, #118). */
+    keepMotion: boolean;
+    /** The brightness slider sets every screen to its level, not only the one it is used on; off by default (brightness.rs, #102). */
+    brightnessAll: boolean;
+    /** How far one wheel notch over the brightness slider moves it, in percent (overview/brightness.ts, #102). */
+    brightnessStep: BrightnessStep;
     /** Distance of the capsule from the top edge of the monitor in CSS px at 100 % (set by dragging or in the settings, 0 to 8000). */
     y: number;
     /** Smooth concave flare ears at the top of the notch joining the screen bezel (notch idle/open only). */
@@ -179,8 +190,11 @@ export interface Settings {
   };
   /** Panel theme, custom themes and the day and night switch (src/features/themes). */
   themes: ThemeSettings;
-  /** Hardware tool: colours of the readings, the GPU shown (adapter name, "" = automatic: the busiest; index among adapters of that name), process ranking. */
-  system: { colors: ColorScheme; gpu: string; gpuIndex: number; sort: "cpu" | "mem" };
+  /**
+   * Hardware tool: colours of the readings, the GPU shown (adapter name, "" = automatic: the busiest; index among adapters of that name), process ranking,
+   * and how many seconds apart it reads while shown.
+   */
+  system: { colors: ColorScheme; gpu: string; gpuIndex: number; sort: "cpu" | "mem"; interval: Interval };
   /**
    * App launcher: pinned apps, `null` until the first app list arrives, which pins the detected
    * AI apps once. `hotkeys`: the first six on Alt+1 to Alt+6, opt-in (other apps lose those keys).
@@ -188,9 +202,12 @@ export interface Settings {
    */
   launcher: { favorites: Favorite[] | null; hotkeys: boolean; hotkeyOffer: boolean; iconSize: LauncherIconSize; names: boolean };
   /** GitHub activity: the public username. An optional token is stored with the secrets. */
-  github: { user: string };
+  /** `repo`: the repo the GitHub widget's Overview reads (`owner/name`); empty for all of `user`'s own. */
+  github: { user: string; repo: string };
   /** LeetCode activity: the public username. */
   leetcode: { user: string };
+  /** The zone the bar's Cloudflare widget reads, with its name and account for the dashboard and the Workers; the token is with the secrets. */
+  cloudflare: CloudflareZone;
   /** Calendar: ICS links and CalDAV accounts (the link or app password is stored with the secrets), the notice before an event, the next-event part's horizon. */
   calendar: CalendarSettings;
   /** Live notices: Windows notifications and cupcake-notify in the closed notch, with per-app rules and quiet hours. */
@@ -275,8 +292,9 @@ const defaults: Settings = {
     },
   },
   weather: null,
+  rainRadius: 15,
   display: {
-    visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", lineColor: "notch", y: 5, ears: true, earRadius: 13, birthAnimation: true, hoverPeek: true, satelliteBubble: true,
+    visibility: "always", monitor: null, monitorMode: "chosen", offset: 0, focusStyle: "dim", focusClicks: false, idleStyle: "notch", lineColor: "notch", keepMotion: false, brightnessAll: false, brightnessStep: BRIGHTNESS_STEP_DEFAULT, y: 5, ears: true, earRadius: 13, birthAnimation: true, hoverPeek: true, satelliteBubble: true,
     rimPreset: "none", rimThickness: 1.0, rimGlow: 0, rimEffect: "none", rimSpeed: 1.0, rimCustomStart: "#60a5fa", rimCustomEnd: "#c084fc",
     frostedGlass: false, glassOpacity: 75, surfaceSheen: true, refractiveHighlight: true,
     chargerAnimation: "cinematic", dockMagnifyDots: true,
@@ -319,10 +337,11 @@ const defaults: Settings = {
     progressStyle: "line",
   },
   themes: THEME_DEFAULTS,
-  system: { colors: "calm", gpu: "", gpuIndex: 0, sort: "cpu" },
+  system: { colors: "calm", gpu: "", gpuIndex: 0, sort: "cpu", interval: 1 },
   launcher: { favorites: null, hotkeys: false, hotkeyOffer: true, iconSize: "medium", names: true },
-  github: { user: "" },
+  github: { user: "", repo: "" },
   leetcode: { user: "" },
+  cloudflare: { zone: "", zoneName: "", account: "" },
   calendar: CALENDAR_DEFAULTS,
   notices: NOTICE_DEFAULTS,
   behavior: WINDOW_DEFAULTS,
@@ -383,17 +402,6 @@ export const settings = createStore<Settings>(defaults, { persist: "settings" })
 try {
   settings.set(migrate);
   setAcousticsProvider(() => settings.get().acoustics);
-  bindSettingsSync({
-    get: () => settings.get().extensions,
-    set: (id, enabled) => {
-      updateSettings((cur) => ({
-        extensions: {
-          ...(cur.extensions ?? EXTENSION_DEFAULTS),
-          [id]: enabled,
-        },
-      }));
-    },
-  });
 } catch {
   // A saved value of the wrong shape must not stop the app from loading: keep it aside and start from the defaults.
   setAside("notch:settings", localStorage.getItem("notch:settings"));
@@ -442,6 +450,9 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       // Linux has no click-through to go with it (the pointer is not polled there, see linux/input.rs).
       focusClicks: !isLinux && s.display?.focusClicks === true,
       lineColor: normalizeLineColor(s.display?.lineColor),
+      keepMotion: s.display?.keepMotion === true,
+      brightnessAll: s.display?.brightnessAll === true,
+      brightnessStep: normalizeBrightnessStep(s.display?.brightnessStep),
       y: fitCapsuleTop(s.display?.y),
       monitorMode: noWinApis ? "chosen" : normalizeMonitorMode(s.display?.monitorMode),
       ears: typeof s.display?.ears === "boolean" ? s.display.ears : defaults.display.ears,
@@ -532,6 +543,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     discord: { ...defaults.discord, ...s.discord },
     alarm: { ...defaults.alarm, ...s.alarm },
     units: { ...defaults.units, ...s.units },
+    rainRadius: normalizeRainRadius(s.rainRadius),
     presentation: { ...defaults.presentation, ...s.presentation },
     updates: { ...defaults.updates, ...s.updates },
     timer: {
@@ -554,7 +566,7 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
     music: { ...defaults.music, ...s.music, lyricSources: normalizeSources(s.music?.lyricSources) },
     // Coloured icons moved from Hardware (closed-row readings only) to Themes (the whole app).
     themes: normalizeThemeSettings(s.themes, legacyIconColors(s.system)),
-    system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest }))(s.system ?? {}),
+    system: (({ iconColors: _moved, ...rest }: Partial<Settings["system"]> & { iconColors?: unknown }) => ({ ...defaults.system, ...rest, interval: normalizeInterval(rest.interval) }))(s.system ?? {}),
     // Only an explicit opt-in turns the keys on; an older saved `shortcuts: true` does not.
     launcher: {
       favorites: normalizeFavorites(s.launcher?.favorites),
@@ -563,8 +575,9 @@ function migrate({ language: _old, ...s }: Settings & { language?: unknown }): S
       iconSize: normalizeIconSize(s.launcher?.iconSize),
       names: s.launcher?.names !== false,
     },
-    github: { ...defaults.github, ...s.github },
+    github: { ...defaults.github, ...s.github, repo: typeof s.github?.repo === "string" ? s.github.repo : "" },
     leetcode: { ...defaults.leetcode, ...s.leetcode },
+    cloudflare: normalizeCloudflare(s.cloudflare),
     calendar: normalizeCalendar(s.calendar),
     capture: { ...defaults.capture, ...s.capture },
     recorder: { ...defaults.recorder, ...s.recorder },

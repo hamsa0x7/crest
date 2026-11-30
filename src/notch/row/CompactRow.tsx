@@ -41,6 +41,8 @@ import { downloads } from "../../features/downloads/store";
 import { pluginPills } from "../../features/plugins/store";
 import { iconFor } from "../../features/plugins/icons";
 import { toolId } from "../../features/plugins/model";
+import { Eyes } from "../eyes/Eyes";
+import { EYES_WIDTH } from "../eyes/gaze";
 
 /** True while `on`, and for `ms` after it turns off: GSMTC reports a short pause on seek and track change. */
 export function useHeld(on: boolean, ms: number): boolean {
@@ -114,6 +116,8 @@ export function CompactRow({ room, scale, covered, onWidth, satellitePart }: { r
   const parts: { item: RowItem; draw: (p: PlacedPart) => ReactNode }[] = [];
   const fixed = (id: string, width: number, draw: () => ReactNode) => parts.push({ item: { id, kind: "fixed", width }, draw });
   if (np) fixed("cover", 20, () => <LiveArtwork artwork={np.artwork} />);
+  // The eyes stand beside the cover, and are the first to make room (layout.ts DROP_ORDER); a sung line takes the row alone.
+  if (closed.eyes && !lyricOnly) fixed("eyes", EYES_WIDTH, () => <Eyes paused={covered} />);
   if (lyricOnly) {
     const text = measureText(lyricOnly);
     fixed("lyric", Math.min(text, LIVE_LYRIC_MAX), () => <LiveLyric text={lyricOnly} textWidth={text} width={Math.min(text, LIVE_LYRIC_MAX)} paused={hovered || covered} />);

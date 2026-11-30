@@ -59,6 +59,7 @@ import {
   trayIcon,
   trayOnBar,
   batteryOnBar,
+  batteryWidgetShows,
   trayWanted,
   variantOf,
   windowBadge,
@@ -87,6 +88,13 @@ test("any saved value becomes valid bar settings", () => {
   assert.equal(normalizeTaskbar({}).keepClear, false);
   assert.equal(normalizeTaskbar({ keepClear: true }).keepClear, true);
   assert.equal(normalizeTaskbar({ keepClear: "yes" }).keepClear, false);
+  // The icons grow under the pointer unless switched off, and the hidden bar only slides unless it is told to fade too (#110).
+  assert.equal(normalizeTaskbar({}).magnify, true);
+  assert.equal(normalizeTaskbar({ magnify: false }).magnify, false);
+  assert.equal(normalizeTaskbar({ magnify: "no" }).magnify, true);
+  assert.equal(normalizeTaskbar({}).hideMotion, "slide");
+  assert.equal(normalizeTaskbar({ hideMotion: "fade" }).hideMotion, "fade");
+  assert.equal(normalizeTaskbar({ hideMotion: "spin" }).hideMotion, "slide");
   assert.equal(normalizeTaskbar({ endTask: true }).endTask, true);
   assert.equal(normalizeTaskbar({ endTask: "yes" }).endTask, false);
   assert.equal(normalizeTaskbar({ height: 100 }).height, 64);
@@ -173,7 +181,7 @@ test("the bar's clock has its own date and seconds", () => {
 });
 
 test("each widget with versions starts on today's look", () => {
-  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", wallpaper: "thumb", crypto: "coin" });
+  assert.deepEqual(Object.fromEntries(Object.entries(WIDGET_VARIANTS).map(([id, v]) => [id, v[0]])), { weather: "temp", github: "today", clock: "digital", readings: "dials", timer: "countdown", disk: "system", title: "text", processes: "cpu", battery: "ring", mic: "mic", progress: "day", date: "fulldate", world: "world", temps: "history", bluetooth: "lowest", keepawake: "icon", unread: "badge", screentime: "total", timeline: "fullday", wallpaper: "thumb", crypto: "coin", revenue: "today", cloudflare: "visits" });
   assert.deepEqual(TASKBAR_DEFAULTS.variants, {});
 });
 
@@ -552,6 +560,25 @@ test("the notch tells Rust whether a zone holds the tray, whether the bar is on 
 test("with the Battery widget on the bar, Stato and the Hardware widget leave their battery out", () => {
   assert.equal(batteryOnBar(TASKBAR_DEFAULTS.zones), false);
   assert.equal(batteryOnBar({ left: ["battery"], center: ["start", "apps"], right: ["status"] }), true);
+});
+
+test("each of Stato's icons has its own style, iPhone/Mac unless a known one was saved, and today's single style carries over", () => {
+  const apple = { net: "apple", sound: "apple", battery: "apple" };
+  assert.deepEqual(TASKBAR_DEFAULTS.statusIcons, apple);
+  assert.deepEqual(normalizeTaskbar({ statusIcons: { net: "apple", sound: "windows", battery: "cells" } }).statusIcons, { net: "apple", sound: "windows", battery: "cells" });
+  assert.deepEqual(normalizeTaskbar({ statusIcons: { net: "neon", battery: "icons" } }).statusIcons, { net: "apple", sound: "apple", battery: "icons" });
+  // The one style saved before the three: each icon starts from it.
+  assert.deepEqual(normalizeTaskbar({ statusStyle: "cells" }).statusIcons, { net: "cells", sound: "cells", battery: "cells" });
+  assert.deepEqual(normalizeTaskbar({ statusStyle: "cells", statusIcons: { net: "apple" } }).statusIcons, { net: "apple", sound: "cells", battery: "cells" });
+  assert.deepEqual(normalizeTaskbar({ statusIcons: "x" }).statusIcons, apple);
+});
+
+test("the battery shows only in its widget while that widget is on a bar that shows, the closed notch's readings included", () => {
+  const zones = { left: ["battery"], center: ["start", "apps"], right: ["status"] } as typeof TASKBAR_DEFAULTS.zones;
+  assert.equal(batteryWidgetShows({ ...TASKBAR_DEFAULTS, enabled: true, zones }), true);
+  // The bar off: the notch keeps its battery.
+  assert.equal(batteryWidgetShows({ ...TASKBAR_DEFAULTS, enabled: false, zones }), false);
+  assert.equal(batteryWidgetShows({ ...TASKBAR_DEFAULTS, enabled: true }), false);
 });
 
 test("the bar offers every tool but the seven whose widget opens the same panel, and Find on screen last", () => {

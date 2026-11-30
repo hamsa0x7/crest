@@ -34,6 +34,25 @@ const PRIMARY_SYS: readonly SysId[] = ["widgets", "input", "privacy", "recycle",
 export const sysPrimaryOnly = (id: SysItem): boolean => PRIMARY_SYS.includes(sysOf(id));
 /** Whether the notch polls the privacy state for the bar: on, with its privacy button on it. */
 export const privacyOnBar = (t: TaskbarSettings): boolean => t.enabled && Object.values(t.zones).some((items) => items.includes("sys:privacy"));
+/** Whether the Next to-do shortcut applies: on, with the Next to-do widget on the bar. */
+export const todoOnBar = (t: TaskbarSettings): boolean => t.enabled && Object.values(t.zones).some((items) => items.includes("todo"));
+/** What says "input method" at the end of Windows' names for one, and Microsoft's prefix on all of its own: neither tells two apart. */
+const METHOD_GENERIC = /(\s+(IME|Input Method|Input)|输入法|輸入法|入力|입력기)\s*$/i;
+const METHOD_VENDOR = /^(微软|微軟|Microsoft)\s*/i;
+
+/**
+ * The input method's name short enough for the input language's button (#99): a Latin one by its first word's first three letters,
+ * upper case ("Microsoft Pinyin" PIN), any other by its first two characters ("微信输入法" 微信).
+ * shortcut: two methods of one vendor still look alike (搜狗拼音 and 搜狗五笔 are both 搜狗); the full name is in the button's label.
+ */
+export function methodShort(name: string): string {
+  let s = name.trim();
+  s = s.replace(METHOD_GENERIC, "") || s;
+  s = s.replace(METHOD_VENDOR, "") || s;
+  const latin = /^[A-Za-z0-9]+/.exec(s);
+  return latin ? latin[0].slice(0, 3).toUpperCase() : Array.from(s.replace(/\s/g, "")).slice(0, 2).join("");
+}
+
 /** What the privacy button shows, in Windows' order. */
 export const privacyParts = (p: PrivacyState): ("mic" | "camera" | "location")[] => (["mic", "camera", "location"] as const).filter((k) => p[k]);
 /** What Add Windows button offers, in SYS_IDS' order: the buttons not on the bar. */
@@ -66,12 +85,12 @@ const BAR_ONLY_TOOLS: Partial<Record<PartId, string>> = { processes: "system", b
 export const widgetTool = (id: PartId): string | null => (id === "clock" || id === "bluetooth" ? null : (BAR_ONLY_TOOLS[id] ?? partTool(id)));
 
 /**
- * The panel of the bar's own a widget opens in place of a tool: the disk widget its drives, the main bar's clock (and beside it the time
+ * The panel of the bar's own a widget opens in place of a tool: the disk widget its drives, every bar's clock (and beside it the time
  * progress and the date, which show on the main bar only) Crest's Notices over its Calendar, the crypto widget its coin's week, Device
- * batteries the quick panel on its Bluetooth page. Null for the others, the clock on the other bars among them.
+ * batteries the quick panel on its Bluetooth page. Null for the others.
  */
-export const widgetPanel = (id: PartId, primary: boolean): "disks" | "clock" | "crypto" | "quick" | null =>
-  id === "disk" ? "disks" : id === "progress" || id === "date" || (id === "clock" && primary) ? "clock" : id === "crypto" ? "crypto" : id === "bluetooth" ? "quick" : null;
+export const widgetPanel = (id: PartId): "disks" | "clock" | "crypto" | "quick" | null =>
+  id === "disk" ? "disks" : id === "progress" || id === "date" || id === "clock" ? "clock" : id === "crypto" ? "crypto" : id === "bluetooth" ? "quick" : null;
 
 /** Widgets with a right-click menu of their own over the Crest menu's rows (window/WidgetMenu.tsx). */
 export const hasWidgetMenu = (id: PartId): boolean => ["title", "stopwatch", "todo", "keepawake", "unread", "wallpaper"].includes(id);

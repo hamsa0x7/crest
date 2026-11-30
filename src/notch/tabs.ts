@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
-import { resolveTabs } from "../extensions/registry.ts";
+import { DownloadSimple } from "../ui/iconset";
+import { DownloaderView } from "../features/downloader/DownloaderView";
 import {
   ArrowsLeftRight,
   BellSimple,
@@ -164,9 +165,10 @@ export const tabs: NotchTab[] = ([
   { id: "wallpapers", hue: "sky", label: "Hintergründe", icon: ImageSquare, size: { w: 620, h: 440 }, View: WallpapersView },
   { id: "translate", hue: "cyan", label: "Übersetzen", icon: Translate, size: { w: 640, h: 340 }, View: TranslateView },
   { id: "files", hue: "lime", label: "Dateien", icon: Files, size: { w: 580, h: 340 }, View: FilesView },
+  { id: "downloader", hue: "rose", label: "Downloader", icon: DownloadSimple, size: { w: 560, h: 320 }, View: DownloaderView },
 ] satisfies NotchTab[]).filter((t) => (!noWinApis || !WINDOWS_ONLY.has(t.id)) && !(isLinux && NOT_ON_LINUX.has(t.id)));
 
-export const getActiveTabs = (): NotchTab[] => resolveTabs(tabs);
+export const getActiveTabs = (): NotchTab[] => tabs;
 
 /** Settings: reached via the gear, not in the tool bar. */
 export const settingsTab: NotchTab = { id: "settings", label: "Einstellungen", icon: GearSix, size: { w: 660, h: 460 }, View: SettingsView };
@@ -185,6 +187,5 @@ export const pageTabs = [settingsTab, setupTab, whatsNewTab, findOnScreenTab];
 
 /** A built-in tool, an active extension tool, a page, or an installed plugin (`plugin:<id>`). */
 export function findTab(id: string): NotchTab | undefined {
-  const currentTabs = resolveTabs(tabs);
-  return pageTabs.find((t) => t.id === id) ?? currentTabs.find((t) => t.id === id) ?? pluginTab(id);
+  return pageTabs.find((t) => t.id === id) ?? tabs.find((t) => t.id === id) ?? pluginTab(id);
 }

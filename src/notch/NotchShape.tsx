@@ -7,7 +7,6 @@ import { GlassLayer, type GlassMode } from "./glass/GlassLayer";
 import { getFrostedShapeColor, getRimStops, computeNotchPerimeterPath, type RimPreset, type RimEffect } from "./rim";
 import { computeFerrofluidPerimeterPath } from "./ferrofluid";
 import { FerrofluidLayer } from "./FerrofluidLayer";
-import { isExtensionEnabled } from "../extensions";
 
 interface Props {
   geometry: NotchGeometry;
@@ -153,7 +152,7 @@ export function NotchShape({
       const sOff = Number(sOffVal);
       const sX = Number(sXVal);
       const sag = Number(sagVal);
-      if (!elevated && isExtensionEnabled("ferrofluid") && ferrofluidStretch && (sOff > 0.1 || sag > 0.1 || (spikes && spikes.length > 0))) {
+      if (!elevated && ferrofluidStretch && (sOff > 0.1 || sag > 0.1 || (spikes && spikes.length > 0))) {
         return computeFerrofluidPerimeterPath(
           Number(wVal),
           Number(hVal),
@@ -465,7 +464,7 @@ export function NotchShape({
       </motion.div>
 
       {/* Ferrofluid Liquid SVG Base Path: ensures continuous liquid belly, spikes, and sag fill */}
-      {!elevated && isExtensionEnabled("ferrofluid") && (
+      {!elevated && ferrofluidStretch && (
         <motion.svg
           aria-hidden
           className="absolute inset-0 pointer-events-none overflow-visible -z-1"
@@ -488,17 +487,15 @@ export function NotchShape({
       )}
 
       {/* Ferrofluid Liquid Droplet Beads & Environmental Precipitation Drips */}
-      {isExtensionEnabled("ferrofluid") && (
-        <FerrofluidLayer
-          width={geometry.w}
-          height={geometry.h}
-          dropletBeadEnabled={dropletBead}
-          weatherDripsEnabled={weatherDrips}
-          isPrecipitating={isPrecipitating}
-          precipType={precipType}
-          tintColor="var(--accent)"
-        />
-      )}
+      <FerrofluidLayer
+        width={geometry.w}
+        height={geometry.h}
+        dropletBeadEnabled={dropletBead}
+        weatherDripsEnabled={weatherDrips}
+        isPrecipitating={isPrecipitating}
+        precipType={precipType}
+        tintColor="var(--accent)"
+      />
     </motion.div>
   );
 }

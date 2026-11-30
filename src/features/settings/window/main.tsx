@@ -9,8 +9,7 @@ import { startCrashLog } from "../../window/store";
 import { nav, settingsQuery } from "../../../notch/nav";
 import { settingsWindow } from "../../../platform/native";
 import { followStores } from "../../../lib/bridge";
-import { askNotch, tauriTransport } from "../../../lib/tauriTransport";
-import { setExtensionBridge } from "../../../extensions/registry";
+import { tauriTransport } from "../../../lib/tauriTransport";
 import { sharedStores } from "./shared";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -23,7 +22,6 @@ import { SettingsWindow } from "./SettingsWindow";
 // The colours and the font come from the theme variables.
 startThemes();
 startCrashLog();
-setExtensionBridge(askNotch);
 
 // A window, not a web page: no browser menu, except in text fields (to paste a key), and no reload or print.
 window.addEventListener("contextmenu", (e) => {
