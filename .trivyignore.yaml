@@ -1,0 +1,12 @@
+# Trivy ignore rules for test fixtures and false positives
+
+- id: "private-key"
+  paths:
+    - "src-tauri/src/trading/sign.rs"
+  statement: "Throwaway test EC private key generated via openssl ecparam, used only to verify PEM parsing in unit tests"
+
+- id: "jwt-token"
+  paths:
+    - "src/dev/showcase-data.ts"
+    - "src/platform/clipboard/index.ts"
+  statement: "Mock sample JWT token ('John Doe') used for development UI showcase and clipboard chip decode unit tests"
