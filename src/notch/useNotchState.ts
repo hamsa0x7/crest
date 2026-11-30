@@ -1,15 +1,26 @@
+import { isNotchWindow } from "../lib/windowKind";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createStore } from "../lib/store";
 import { setPinned } from "../platform/native";
 import { hoverDelayMs, settings } from "../settings/store";
+import { closeDelayMs } from "../features/window/model";
+import { media } from "../platform/media";
+import { playSpringWhoosh } from "../lib/sound";
+import { timer as timerStore } from "../features/timer/store";
+
+/** Whether hover peek mode is currently applicable (media active or timer running). */
+export function isHoverPeekActive(): boolean {
+  const s = settings.get();
+  if (s.display.hoverPeek === false) return false;
+  const isPlaying = !!media.get()?.isPlaying;
+  const timerRunning = timerStore.get().endsAt !== null;
+  return isPlaying || timerRunning;
+}
 
 export type NotchStatus = "closed" | "peek" | "open";
 
-/** Delays in ms. The hover delay comes from the settings. */
-export const timing = {
-  /** Grace period on leave, so slipping off briefly doesn't close it. */
-  leaveClose: 180,
-};
+/** Grace period on leave, so slipping off briefly doesn't close it (the close delay in the settings). */
+const closeDelay = () => closeDelayMs[settings.get().behavior.closeDelay];
 
 /*
  * "Hold": while dragging (seeking, drag and drop) the notch stays open and
@@ -20,7 +31,30 @@ const holds = createStore(0);
 
 export function holdOpen(on: boolean) {
   holds.set((n) => Math.max(0, n + (on ? 1 : -1)));
-  setPinned(holds.get() > 0);
+  // The hit-test pin belongs to the notch: a picker in the settings window holds nothing there.
+  if (isNotchWindow) setPinned(holds.get() > 0);
+}
+
+/** Whether something holds the notch open; in a bar's window its panel stays open meanwhile as the window loses the focus (BarPanel.tsx). */
+export const held = () => holds.get() > 0;
+
+/*
+ * After work done away from the notch (a colour picked elsewhere on the screen) the result should stay in view, and
+ * switching to a narrower or shorter tool (the dock, the wheel, a link in a tool) can leave the pointer outside the new
+ * panel: the notch does not close on its own until the pointer has been over it again. A click elsewhere still closes
+ * it. Moves while the panel is still resizing do not count, as the old, bigger panel is under the pointer then (#29).
+ */
+let awaitVisit = false;
+let awaitFrom = 0;
+/** springs.morph (0.36 s) and the tail of its bounce. */
+const SETTLE_MS = 500;
+export function stayUntilVisit() {
+  awaitVisit = true;
+  awaitFrom = performance.now();
+}
+/** The pointer moved over the notch. */
+export function visited() {
+  if (performance.now() - awaitFrom >= SETTLE_MS) awaitVisit = false;
 }
 
 /*
@@ -34,6 +68,15 @@ export const pinned = createStore(false);
 export function togglePin() {
   pinned.set((p) => !p);
 }
+
+/*
+ * The pointer is on a button of a closed-notch notice (snooze, done, dismiss), or has just used one. Hovering
+ * must not open the notch then, or the button would vanish before the click. Cleared when the pointer leaves.
+ */
+export const noticeHover = createStore(false);
+
+/** The notch is open: the closed row and its notices (a break, say) are not on screen. */
+export const notchOpen = createStore(false);
 
 /**
  * Notch state machine:
@@ -55,14 +98,23 @@ export function useNotchState() {
   const timer = useRef<number | undefined>(undefined);
 
   const setStatus = useCallback((s: NotchStatus) => {
+    const prev = statusRef.current;
     statusRef.current = s;
     setStatusState(s);
+    if (notchOpen.get() !== (s === "open")) notchOpen.set(s === "open");
+    if (prev !== s) {
+      if (s === "open") playSpringWhoosh("expand");
+      else if (prev === "open" && s === "closed") playSpringWhoosh("collapse");
+    }
   }, []);
 
   const later = useCallback(
     (ms: number, s: NotchStatus) => {
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setStatus(s), ms);
+      timer.current = window.setTimeout(() => {
+        if (s === "open" && statusRef.current === "peek" && noticeHover.get()) return;
+        setStatus(s);
+      }, ms);
     },
     [setStatus],
   );
@@ -74,6 +126,7 @@ export function useNotchState() {
 
   const close = useCallback(() => {
     window.clearTimeout(timer.current);
+    awaitVisit = false;
     pinned.set(false);
     setStatus("closed");
   }, [setStatus]);
@@ -82,6 +135,7 @@ export function useNotchState() {
     // Held (dragging, Windows Hello dialog in front) counts like pinned.
     if (pinned.get() || holds.get() > 0) return;
     window.clearTimeout(timer.current);
+    awaitVisit = false;
     setStatus("closed");
   }, [setStatus]);
 
@@ -97,20 +151,26 @@ export function useNotchState() {
 
   const onPointerEnter = useCallback(() => {
     hovering.current = true;
+    visited();
     window.clearTimeout(timer.current);
     if (statusRef.current === "closed") {
       setStatus("peek");
       // "Click" mode: only nudge, open on click.
       const s = settings.get();
-      if (s.openMode === "hover") later(hoverDelayMs[s.hoverDelay], "open");
+      if (s.openMode === "hover" && !isHoverPeekActive()) later(hoverDelayMs[s.hoverDelay], "open");
     }
   }, [setStatus, later]);
 
   const onPointerLeave = useCallback(() => {
     hovering.current = false;
+    noticeHover.set(false);
     window.clearTimeout(timer.current);
     if (statusRef.current === "peek") setStatus("closed");
-    else if (statusRef.current === "open" && mayAutoClose()) later(timing.leaveClose, "closed");
+    else if (statusRef.current === "open" && mayAutoClose()) {
+      const s = settings.get();
+      if (s.openMode === "click") return;
+      later(closeDelay(), "closed");
+    }
   }, [setStatus, later]);
 
   // Hold ended and the cursor is outside → handle the missed leave now.
@@ -118,8 +178,20 @@ export function useNotchState() {
     () =>
       holds.subscribe(() => {
         if (!hovering.current && statusRef.current === "open" && mayAutoClose()) {
-          later(timing.leaveClose, "closed");
+          const s = settings.get();
+          if (s.openMode === "click") return;
+          later(closeDelay(), "closed");
         }
+      }),
+    [later],
+  );
+
+  // Off a notice button but still on the notch (peeking) → the hover delay starts again.
+  useEffect(
+    () =>
+      noticeHover.subscribe(() => {
+        const s = settings.get();
+        if (!noticeHover.get() && hovering.current && statusRef.current === "peek" && s.openMode === "hover") later(hoverDelayMs[s.hoverDelay], "open");
       }),
     [later],
   );
@@ -128,7 +200,11 @@ export function useNotchState() {
   useEffect(
     () =>
       pinned.subscribe(() => {
-        if (!pinned.get() && !hovering.current && statusRef.current === "open" && mayAutoClose()) later(timing.leaveClose, "closed");
+        if (!pinned.get() && !hovering.current && statusRef.current === "open" && mayAutoClose()) {
+          const s = settings.get();
+          if (s.openMode === "click") return;
+          later(closeDelay(), "closed");
+        }
       }),
     [later],
   );
@@ -147,7 +223,7 @@ export function useNotchState() {
 }
 
 function mayAutoClose(): boolean {
-  return !pinned.get() && holds.get() === 0 && !isEditing();
+  return !pinned.get() && holds.get() === 0 && !awaitVisit && !isEditing();
 }
 
 function isEditing(): boolean {

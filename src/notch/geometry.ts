@@ -1,3 +1,5 @@
+import { PANEL_MAX } from "../features/window/panelSize.ts";
+
 /*
  * Notch dimensions per state (CSS px = DIPs, scaled with Windows DPI).
  * Derived from NotchDrop (MIT) and the MacBook notch proportions.
@@ -6,39 +8,106 @@
  *   h    height
  *   r    radius of the bottom corners
  *   ear  radius of the outward-curved "ears" at the top edge
+ *   rt   radius of the top corners (0 where the shape hangs from the screen edge)
  */
 export interface NotchGeometry {
   w: number;
   h: number;
   r: number;
   ear: number;
+  rt: number;
 }
 
 /** Header height when open = height of the closed notch. */
 export const HEADER_HEIGHT = 32;
 
-/** Tool bar at the bottom of the open notch (like OmniNotch). */
+/** Tool bar of the open notch, at its bottom (like OmniNotch) or under the header (behavior.toolBar). */
 export const DOCK_HEIGHT = 46;
+
+/** The tool bar's widths (Notch.tsx Dock: its px-3, the capsule's p-0.5, a button's 42 px, the strip's gap-0.5, the separator's mx-1 w-px; geometry.test.ts reads them there). */
+const DOCK = { pad: 2 * 12 + 2 * 2, button: 42, gap: 2, separator: 4 + 1 + 4 } as const;
+
+/** The tool bar with `tools` tools at their full size, then the separator and the gear. */
+export const dockWidth = (tools: number) => DOCK.pad + tools * DOCK.button + Math.max(0, tools - 1) * DOCK.gap + DOCK.separator + DOCK.button;
+
+/**
+ * The open panel's width for a tool `w` wide: at least the tool bar's, so a narrower tool never squeezes the buttons and every such
+ * tool opens as wide, which keeps them in place from tool to tool (#82). A bar wider than the widest panel opens every tool at the
+ * widest panel, where the buttons narrow alike. Where the monitor's width `room` (CSS px, at the panel scale) cannot hold that, the
+ * tool keeps its own width and the bar narrows and scrolls in it as before. `name`: the room for the selected tool's name (nameRoom),
+ * which widens the bar by it and its gap, as far as the widest panel and the monitor go; past them the strip scrolls in the capsule.
+ */
+export function openWidth(w: number, tools: number, room: number, name = 0): number {
+  const bar = Math.min(dockWidth(tools), PANEL_MAX.w);
+  return bar <= room ? Math.max(w, name > 0 ? Math.min(bar + NAME.gap + name, PANEL_MAX.w, room) : bar) : w;
+}
+
+/** The selected tool's name in the tool bar (behavior.toolNames): the gap after its icon (Notch.tsx DockButton's pl-1.5) and its widest, past which it ends in an ellipsis. */
+export const NAME = { gap: 6, max: 180 } as const;
+
+/**
+ * The room the bar keeps for the selected tool's name: the longest of the names `widths` of the tools on it (and the gear's), as
+ * measured, up to NAME.max. The same whichever tool shows, so the panel and the capsule never change width from tool to tool; a
+ * pixel more, as a measure may round down.
+ */
+export function nameRoom(widths: number[]): number {
+  const w = Math.max(0, ...widths.filter(Number.isFinite));
+  return w > 0 ? Math.min(NAME.max, Math.ceil(w) + 1) : 0;
+}
+
+/**
+ * The strip's scroll that brings a button at `at` (content px from its start), `w` wide, into its `view` px from `scroll`, out of the
+ * `fade` px its edges fade over; the scroll unchanged when it shows already. One wider than the view shows from its start.
+ */
+export function revealScroll(at: number, w: number, scroll: number, view: number, fade: number): number {
+  if (at - fade < scroll || w + 2 * fade > view) return at - fade;
+  if (at + w + fade > scroll + view) return at + w + fade - view;
+  return scroll;
+}
 
 /** Padding when open. Inner radii = r − PADDING (concentric). */
 export const PADDING = 16;
 
-export const geometry = {
-  /** Idle: MacBook notch proportions (about 185 × 32 pt). */
-  closed: { w: 188, h: 30, r: 10, ear: 6 },
-  /** Hover: slightly larger, as feedback. */
-  peek: { w: 204, h: 34, r: 12, ear: 7 },
-  /** Closed with a live activity (music): side slots for cover + equalizer. */
-  live: { w: 284, h: 30, r: 10, ear: 6 },
-  /** Gaming mode: wider slots for FPS/CPU on the left and GPU/RAM on the right. */
-  gaming: { w: 436, h: 30, r: 10, ear: 6 },
-  /** Focus mode "line": a thin strip at the screen edge, just enough to find it again. */
-  line: { w: 150, h: 5, r: 2.5, ear: 3 },
-  /** Hover on the line: it stays a line, just a touch bigger, then opens straight away. */
-  linePeek: { w: 166, h: 7, r: 3.5, ear: 3.5 },
-} satisfies Record<string, NotchGeometry>;
+/**
+ * The line (the idle style, or focus mode's thin strip at the edge, just enough to find it again), `w` long and `h` thick: hanging from the
+ * edge with ears, or round all over when `floating` away from it. Hovered it stays a line, just a touch bigger, then opens straight away.
+ */
+export function lineGeometry(w: number, h: number, floating: boolean, peek: boolean): NotchGeometry {
+  const t = peek ? h + 2 : h;
+  return { w: peek ? w + 16 : w, h: t, r: t / 2, ear: floating ? 0 : peek ? 3.5 : 3, rt: floating ? t / 2 : 0 };
+}
 
-/** Open state: size comes from the active tab, radii are fixed. */
-export function openGeometry(w: number, h: number): NotchGeometry {
-  return { w, h, r: 30, ear: 14 };
+/** Idle at width w and height h: the notch hangs from the edge with ears (MacBook proportions), the capsule is round all over. The notch's corners keep their size at every height. */
+export function closedGeometry(style: "notch" | "capsule", w: number, h = 30, earRadius = 6): NotchGeometry {
+  return style === "capsule" ? { w, h, r: h / 2, ear: 0, rt: h / 2 } : { w, h, r: 10, ear: earRadius, rt: 0 };
+}
+
+/** Hover on a closed shape of width w and height h: slightly larger, as feedback. */
+export function peekGeometry(style: "notch" | "capsule", w: number, h = 30, earRadius = 7): NotchGeometry {
+  return style === "capsule" ? { w: w + 16, h: h + 4, r: h / 2 + 2, ear: 0, rt: h / 2 + 2 } : { w: w + 16, h: h + 4, r: 12, ear: earRadius, rt: 0 };
+}
+
+/** The notch on a side edge, in its frame: `w` along the edge, `h` away from it (column.ts); hovered it grows like the notch on top. */
+export function columnGeometry(w: number, h: number, peek: boolean, earRadius = 6): NotchGeometry {
+  return peek ? { w: w + 16, h: h + 4, r: 12, ear: earRadius > 0 ? earRadius + 1 : 0, rt: 0 } : { w, h, r: 10, ear: earRadius, rt: 0 };
+}
+
+/** Open state: size comes from the active tab, radii are fixed; floating (a capsule away from the edge) rounds the top too. */
+export function openGeometry(w: number, h: number, floating = false, earRadius = 14): NotchGeometry {
+  return floating ? { w, h, r: 30, ear: 0, rt: 30 } : { w, h, r: 30, ear: earRadius, rt: 0 };
+}
+
+/** Presentation states supported by the Multi-Presentation Geometry Engine (Ref: kanade). */
+export type PresentationState = "rest" | "compact" | "split" | "peek" | "expanded";
+
+/** Hover peek HUD geometry: compact interactive HUD revealing media/timer controls. */
+export function peekHudGeometry(style: "notch" | "capsule", w: number, h = 44, earRadius = 8): NotchGeometry {
+  return style === "capsule"
+    ? { w, h, r: h / 2, ear: 0, rt: h / 2 }
+    : { w, h, r: 16, ear: earRadius, rt: 0 };
+}
+
+/** Detached circular satellite bubble geometry (Ref: kanade, yata, quiera-island). */
+export function satelliteGeometry(h = 30): NotchGeometry {
+  return { w: h, h, r: h / 2, ear: 0, rt: h / 2 };
 }

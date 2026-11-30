@@ -1,43 +1,114 @@
-import { StrictMode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { Component, type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
 import "./styles/global.css";
 import { Notch } from "./notch/Notch";
 import { DesktopMock } from "./dev/DesktopMock";
-import { isNative } from "./platform/native";
+import { noWinApis, isNative } from "./platform/native";
 import { startDropListener } from "./platform/drop";
 import { clipboard } from "./platform/clipboard";
 import { settings } from "./settings/store";
-import { applyDisplay } from "./notch/drag";
-import { startFocusMode } from "./notch/focus";
+import { applyDisplay, placementKey, roomStrips } from "./notch/drag";
+import { closedLive } from "./notch/ClosedResize";
+import { focusMode, startFocusMode } from "./notch/focus";
+import { monitor, monitors, reloadMonitor, startMonitorWatch } from "./notch/monitor";
 import { startSystemPolling } from "./features/system/store";
+import { startUsagePolling } from "./features/usage/store";
 import { startGamingWatch } from "./features/system/gaming";
+import { startStatusWatch } from "./features/status/store";
 import { startDiscord } from "./features/discord/store";
+import { startNotices } from "./features/notices/store";
 import { startUpdateWatch } from "./lib/update";
-import { showcase } from "./dev/showcase-data";
+import { startTodoReminders } from "./features/todos/store";
+import { startWaterReminders } from "./features/water/store";
+import { startBreaks } from "./features/breaks/store";
+import { startMusic } from "./features/now-playing/music";
+import { startThemes } from "./features/themes/store";
+import { startGlassLive } from "./notch/glass/live";
+import { startSnapshots } from "./notch/glass/snapshot";
+import { startLauncher } from "./features/launcher/store";
+import { startGithub } from "./features/github/store";
+import { startLeetcode } from "./features/leetcode/store";
+import { startCalendar } from "./features/calendar/store";
+import { startScreenTime } from "./features/screentime/store";
+import { screen, startWindowBehavior } from "./features/window/store";
+import { startCapture } from "./features/capture/store";
+import { startDownloads } from "./features/downloads/store";
+import { startPlugins } from "./features/plugins/store";
+import { startMeeting } from "./features/meeting/store";
+import { startTaskbar } from "./features/taskbar/store";
+import { startBarPanels } from "./features/taskbar/barPanels";
+import { WidgetSources, startBarShare } from "./features/taskbar/feed";
+import { startWallpaperShow } from "./features/wallpapers/store";
+import { startSettingsBridge } from "./features/settings/window/shared";
+import { startPomeloWheel } from "./features/pomelo/store";
+import { demo, showcase } from "./dev/showcase-data";
 import { startShowcase } from "./dev/showcase";
+import { startDemo } from "./dev/demo";
+import { language, startLanguage, t } from "./i18n";
+import { setTrayTexts } from "./platform/native";
 
 if (showcase) startShowcase();
+if (demo) startDemo();
 
 startDropListener();
 startFocusMode();
+startMonitorWatch();
 startSystemPolling();
+startUsagePolling();
 startGamingWatch();
+startStatusWatch();
 startDiscord();
+startNotices();
 startUpdateWatch();
+startTodoReminders();
+startWaterReminders();
+startBreaks();
+startMusic();
+startThemes();
+startSnapshots();
+startGlassLive();
+startLauncher();
+startGithub();
+startLeetcode();
+startCalendar();
+startScreenTime();
+startWindowBehavior();
+startCapture();
+startDownloads();
+startPlugins();
+startMeeting();
+startTaskbar();
+startBarPanels();
+startBarShare();
+startSettingsBridge();
+startWallpaperShow();
 
-// Send display settings (monitor, fullscreen, offset, gaming) to Rust on start and on every change.
+// Send display settings (monitor, fullscreen, offset, window top, gaming) to Rust on start and on every change.
+// The window top follows the style, the capsule's y, focus mode and the monitor once it has loaded.
 let lastDisplay = "";
+let lastScale = 100;
 const syncDisplay = () => {
-  const { display, gaming } = settings.get();
-  const key = `${display.visibility}|${display.monitor}|${display.offset}|${gaming.mode}`;
+  const { display, gaming, behavior } = settings.get();
+  const rules = JSON.stringify([behavior.rules, behavior.apps, behavior.scale, behavior.behind]);
+  const key = `${rules}|${display.monitor}|${display.monitorMode}|${display.offset}|${placementKey()}|${gaming.mode}|${JSON.stringify(roomStrips())}`;
   if (key === lastDisplay) return;
   lastDisplay = key;
-  applyDisplay();
+  // The monitor's size in CSS px changes with the panel scale: until it is read again (once Rust has the new one, same command queue)
+  // the line and the window top are converted from the old scale's metrics.
+  if (behavior.scale !== lastScale) {
+    applyDisplay(undefined, undefined, undefined, behavior.scale / lastScale);
+    lastScale = behavior.scale;
+    reloadMonitor();
+  } else applyDisplay();
 };
 syncDisplay();
 settings.subscribe(syncDisplay);
+monitor.subscribe(syncDisplay);
+monitors.subscribe(syncDisplay);
+focusMode.subscribe(syncDisplay);
+closedLive.subscribe(syncDisplay);
+screen.subscribe(syncDisplay);
 
 // Clipboard history only records what an enabled tool uses (Ask: the latest text).
 let lastClipMode = "";
@@ -51,17 +122,13 @@ const syncClipboardMode = () => {
 syncClipboardMode();
 settings.subscribe(syncClipboardMode);
 
-// Language: update the tray menu in Rust and set the lang attribute.
-let lastLang = "";
-const applyLanguage = () => {
-  const { language } = settings.get();
-  if (language === lastLang) return;
-  lastLang = language;
-  document.documentElement.lang = language;
-  if (isNative) void invoke("set_language", { lang: language });
-};
-applyLanguage();
-settings.subscribe(applyLanguage);
+// The tray menu is Rust's; its texts follow the language from here.
+language.subscribe(() =>
+  setTrayTexts({ open: t("Cupcake öffnen"), settings: t("Einstellungen …"), autostart: noWinApis ? t("Bei der Anmeldung öffnen") : t("Mit Windows starten"), quit: t("Cupcake beenden") }),
+);
+const languageReady = startLanguage(settings);
+// The Pomelo wheel, only once its switch is on; it starts in the interface language.
+void languageReady.then(startPomeloWheel);
 
 // The notch isn't a web page: no browser context menu (except in text fields for
 // cut/paste) and in the app no browser shortcuts like reload or print.
@@ -75,12 +142,56 @@ if (isNative) {
   });
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {/* reducedMotion="user": Motion respects the Windows "Animation effects" setting. */}
-    <MotionConfig reducedMotion="user">
-      {!isNative && <DesktopMock />}
-      <Notch />
-    </MotionConfig>
-  </StrictMode>,
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: unknown) {
+    console.error("Cupcake ErrorBoundary caught unexpected error:", error, info);
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex h-10 items-center justify-center gap-2 rounded-full border border-red-500/40 bg-elevated/95 px-4 shadow-lg backdrop-blur-md">
+          <span className="text-caption text-red">{t("Fehler")}</span>
+          <button
+            type="button"
+            className="rounded bg-fill-2 px-2 py-0.5 text-caption text-label hover:bg-fill-3 active:scale-95"
+            onClick={() => this.setState({ error: null })}
+          >
+            {t("Erneut versuchen")}
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/** Re-renders everything when the language changes, so every t() runs again (no remount: open tools keep their state). */
+function App() {
+  language.use();
+  return (
+    // reducedMotion="user": Motion respects the Windows "Animation effects" setting.
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        {!isNative && <DesktopMock />}
+        <Notch />
+        {isNative && !noWinApis && <WidgetSources />}
+      </MotionConfig>
+    </ErrorBoundary>
+  );
+}
+
+// The first frame waits for the dictionary, so it is never English for a moment.
+void languageReady.then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );

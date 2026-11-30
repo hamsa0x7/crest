@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "../lib/store";
 import { isNative, keyboardFocus } from "./native";
 import { holdOpen } from "../notch/useNotchState";
-import { showcase } from "../dev/showcase-data";
+import { demo, sample, showcase } from "../dev/showcase-data";
 
 /*
  * Bridge to the vault (src-tauri/src/vault.rs). Rust holds the file (DPAPI),
@@ -10,7 +10,7 @@ import { showcase } from "../dev/showcase-data";
  * 2FA codes and, after the PIN, a password to show.
  *
  * Error codes: locked, wrong:<left>, lockout:<secs>, no-pin, pin-format, missing,
- * secret, not-otp, no-image, no-qr, no-scan, unreadable.
+ * secret, not-otp, no-image, no-qr, no-scan, unreadable, busy.
  */
 
 export type VaultKind = "password" | "totp";
@@ -30,6 +30,8 @@ export interface VaultStatus {
   pinTotp: boolean;
   lockedFor: number;
   unreadable: boolean;
+  /** Another program holds the file for a moment: try again; not damaged, never offer a reset for it. */
+  busy: boolean;
   /** Windows Hello unlocks instead of the PIN (and seals the secrets). */
   hello: boolean;
   items: VaultItem[];
@@ -66,6 +68,8 @@ export const vault = {
   remove: (id: string) => call<void>("vault_delete", { id }),
   reveal: (id: string) => call<string>("vault_reveal", { id }, false),
   copy: (id: string, field: "username" | "password" | "code") => call<void>("vault_copy", { id, field }, false),
+  /** The password field's text, saved or not, the same private way as `copy`. */
+  copyText: (text: string) => call<void>("vault_copy_text", { text }, false),
   codes: () => call<VaultCode[]>("vault_codes", {}, false),
   options: (pinPasswords: boolean, pinTotp: boolean) => call<void>("vault_options", { pinPasswords, pinTotp }),
   changePin: (pin: string) => call<void>("vault_change_pin", { pin }),
@@ -113,7 +117,7 @@ interface MockItem extends VaultItem {
 }
 
 const mock = (() => {
-  let pin: string | null = showcase ? "1234" : null;
+  let pin: string | null = sample ? "1234" : null;
   let unlocked = false;
   let pinPasswords = true;
   let pinTotp = true;
@@ -121,7 +125,17 @@ const mock = (() => {
   let lockedUntil = 0;
   let pending: { issuer: string; account: string } | null = null;
   let hello = false;
-  let items: MockItem[] = showcase
+  let items: MockItem[] = demo
+    ? [
+        { id: "p1", kind: "password", name: "GitHub", username: "alex@example.com", secret: "vR7#kq2Lw9!mZt4x", period: 30 },
+        { id: "p2", kind: "password", name: "Figma", username: "alex@example.com", secret: "t9Pz!4mKc2#Vw8sa", period: 30 },
+        { id: "p3", kind: "password", name: "Notion", username: "alex@example.com", secret: "Hm3$wQ7xLp2!dZ9e", period: 30 },
+        { id: "p4", kind: "password", name: "Router", username: "admin", secret: "Ys6!pT2vRk9#Lq4n", period: 30 },
+        { id: "t1", kind: "totp", name: "GitHub", username: "alex@example.com", secret: "", period: 30 },
+        { id: "t2", kind: "totp", name: "Google", username: "alex@example.com", secret: "", period: 30 },
+        { id: "t3", kind: "totp", name: "Cloudflare", username: "alex@example.com", secret: "", period: 30 },
+      ]
+    : showcase
     ? [
         { id: "p1", kind: "password", name: "GitHub", username: "linus@hey.com", secret: "vR7#kq2Lw9!mZt4x", period: 30 },
         { id: "p2", kind: "password", name: "Steam", username: "l4_player", secret: "Gq8&nWb3sX!e2Ru", period: 30 },
@@ -154,6 +168,7 @@ const mock = (() => {
       pinTotp,
       lockedFor: Math.max(0, lockedUntil - now()),
       unreadable: false,
+      busy: false,
       hello,
       items: items.map(({ secret: _, ...i }) => i),
     }),
@@ -256,7 +271,7 @@ const mock = (() => {
           lockedUntil = 0;
           break;
         case "vault_scan":
-          pending = { issuer: "GitHub", account: "linus@hey.com" };
+          pending = { issuer: "GitHub", account: demo ? "alex@example.com" : "linus@hey.com" };
           return pending as T;
       }
       return undefined as T;

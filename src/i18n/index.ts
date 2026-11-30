@@ -1,76 +1,91 @@
-import { settings } from "../settings/store";
 import { en } from "./en";
+import { createStore, type Store } from "../lib/store";
+import { backendText, localeFor, resolveLanguage, translate, type Dict, type Language, type LanguageSetting } from "./core";
+
+export { LANGUAGES, LANGUAGE_NAMES, type Language, type LanguageSetting } from "./core";
 
 /*
- * Translation: the German text lives directly in the code and doubles as the key;
- * `en.ts` provides the English version. Missing entries stay German.
+ * Translation: the German text lives directly in the code as an internal id; `en.json`
+ * holds the English text and `<code>.json` the other languages (German needs entries only
+ * where the id is not the text to show). A missing entry falls back to English, then to the id.
  * Placeholders: t("vor {n} Min.", { n: 5 }).
- *
- * No hook needed: the notch subscribes to the settings and re-renders the whole tree
- * when the language changes. Send module-level constants (label lists) through t()
- * only at render time, otherwise they stay in the startup language.
  */
-export type Language = "de" | "en";
+
+// Every language but English is a chunk of its own, loaded when chosen.
+const loaders = import.meta.glob<Dict>(["./*.json", "!./en.json"], { import: "default" });
+
+let dict: Dict = en;
+let fallback: Dict | null = null;
+
+/** The language in use. The roots re-render on a change (`language.use()`), so t() runs again everywhere. */
+export const language = createStore<Language>("en");
 
 export function lang(): Language {
-  return settings.get().language;
+  return language.get();
 }
 
 export function t(de: string, vars?: Record<string, string | number>): string {
-  let s = lang() === "en" ? (en[de] ?? de) : de;
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
-  return s;
+  return translate(de, vars, dict, fallback);
+}
+
+let reverse: { from: Dict; ids: Map<string, string> } | null = null;
+
+/** The English text of something t() showed in the current language, or "" when it is no entry (texts with placeholders). */
+export function english(shown: string): string {
+  if (language.get() === "en") return shown;
+  if (reverse?.from !== dict) reverse = { from: dict, ids: new Map(Object.entries(dict).map(([id, s]) => [s, id])) };
+  return en[reverse.ids.get(shown) ?? shown] ?? "";
+}
+
+/**
+ * Each of `keys` in every one of Crest's languages, German (the key) and English included, for the bar's search, so a name typed in
+ * any of them is found whatever the interface's language. Loads the dictionaries not loaded yet and keeps only these keys, so the rest
+ * can go; a dictionary that fails to load is left out.
+ */
+export async function namesInEveryLanguage(keys: readonly string[]): Promise<Map<string, string[]>> {
+  const dicts = [en, ...(await Promise.all(Object.values(loaders).map((load) => load().catch((): Dict => ({})))))];
+  return new Map(keys.map((key) => [key, [...new Set([key, ...dicts.map((d) => d[key]).filter((s): s is string => !!s)])]]));
 }
 
 /** Locale for Intl (numbers, dates, weekdays). */
 export function locale(): string {
-  return lang() === "en" ? "en-GB" : "de-DE";
+  return localeFor(language.get(), navigator.language);
 }
 
-/** Error texts from Rust (AI chat, converter) arrive in German; translate them by pattern. */
-const backendPatterns: [RegExp, string][] = [
-  [/^Kein Modell eingetragen$/, "No model set"],
-  [/^Base-URL muss mit https:\/\/ beginnen$/, "Base URL must start with https://"],
-  [/^Unbekannter Anbieter: (.*)$/, "Unknown provider: $1"],
-  [/^Schlüssel abgelehnt \((\d+)\) – (.*)$/s, "Key rejected ($1) – $2"],
-  [/^Nicht gefunden \(404\) – Base-URL oder Modell prüfen\. (.*)$/s, "Not found (404) – check base URL or model. $1"],
-  [/^Limit erreicht \(429\) – kurz warten$/, "Rate limit reached (429) – wait a moment"],
-  [/^Fehler (\d+): (.*)$/s, "Error $1: $2"],
-  [/^Datei nicht mehr vorhanden$/, "File no longer exists"],
-  [/^Dateien nicht mehr vorhanden$/, "Files no longer exist"],
-  [/^Ist schon in diesem Format$/, "Already in this format"],
-  [/^Format wird nicht unterstützt$/, "Format not supported"],
-  [/^Kann nicht speichern: (.*)$/s, "Cannot save: $1"],
-  [/^Zielformat für Bilder nicht verfügbar$/, "Target format not available for images"],
-  [/^Zielformat für Audio\/Video nicht verfügbar$/, "Target format not available for audio/video"],
-  [/^Zielformat für Dokumente nicht verfügbar$/, "Target format not available for documents"],
-  [/^Zielformat für Tabellen nicht verfügbar$/, "Target format not available for spreadsheets"],
-  [/^Datei nicht lesbar: (.*)$/s, "Cannot read file: $1"],
-  [/^PDF-Text nicht lesbar \(evtl\. nur Bilder\/Scan\)$/, "Cannot read PDF text (maybe only images/scan)"],
-  [/^Keine gültige DOCX-Datei$/, "Not a valid DOCX file"],
-  [/^DOCX-Inhalt nicht lesbar$/, "Cannot read DOCX content"],
-  [/^Tabelle nicht lesbar$/, "Cannot read spreadsheet"],
-  [/^Tabelle hat kein Blatt$/, "Spreadsheet has no sheet"],
-  [/^Tabelle ist leer$/, "Spreadsheet is empty"],
-  [/^CSV nicht lesbar$/, "Cannot read CSV"],
-  [/^Für PDF wird Microsoft Edge oder Chrome benötigt$/, "PDF needs Microsoft Edge or Chrome"],
-  [/^PDF konnte nicht erstellt werden$/, "PDF could not be created"],
-  [/^PDF-Druck startet nicht: (.*)$/s, "PDF printing failed to start: $1"],
-  [/^Umwandlung fehlgeschlagen: (.*)$/s, "Conversion failed: $1"],
-  [/^ffmpeg startet nicht: (.*)$/s, "ffmpeg won't start: $1"],
-  [/^Client-Secret fehlt$/, "Client secret missing"],
-  [/^Keine Verbindung$/, "No connection"],
-  [/^Keine Verbindung: (.*)$/s, "No connection: $1"],
-  [/^Bild konnte nicht gelesen werden$/, "Cannot read image"],
-  [/^Kein Token$/, "No token received"],
-  [/^Kein Code$/, "No code received"],
-  [/^Token abgelehnt$/, "Token rejected"],
-  [/^Abgelehnt$/, "Declined"],
-  [/^Im Portal http:\/\/localhost als Redirect eintragen$/, "Add http://localhost as a redirect in the developer portal"],
-];
-
+/** Error texts from Rust arrive in German; translated like any other id. */
 export function tBackend(msg: string): string {
-  if (lang() !== "en") return msg;
-  for (const [re, en] of backendPatterns) if (re.test(msg)) return msg.replace(re, en);
-  return msg;
+  return backendText(msg, t);
+}
+
+let ticket = 0;
+
+/** Loads the language the setting asks for, then switches `lang`, `dir` and every t() over to it. */
+export async function applyLanguage(setting: LanguageSetting): Promise<void> {
+  const next = resolveLanguage(setting, navigator.language);
+  const mine = ++ticket;
+  let loaded: Dict = en;
+  if (next !== "en") {
+    try {
+      loaded = (await loaders[`./${next}.json`]?.()) ?? {};
+    } catch {
+      loaded = {}; // A chunk that fails to load leaves the English fallback.
+    }
+  }
+  if (mine !== ticket) return; // A later choice won meanwhile.
+  dict = loaded;
+  fallback = next === "en" || next === "de" ? null : en;
+  document.documentElement.lang = next;
+  document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+  language.set(next);
+}
+
+/** Follows the saved setting: now (resolves once the dictionary is in) and on every change of it. */
+export function startLanguage(settings: Pick<Store<{ lang: LanguageSetting }>, "get" | "subscribe">): Promise<void> {
+  let last = settings.get().lang;
+  settings.subscribe(() => {
+    if (settings.get().lang === last) return;
+    last = settings.get().lang;
+    void applyLanguage(last);
+  });
+  return applyLanguage(last);
 }
