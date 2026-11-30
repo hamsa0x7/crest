@@ -1,7 +1,7 @@
 //! Clipboard history.
 //!
-//! A thread polls `GetClipboardSequenceNumber` (cheap, no window needed) and reads the
-//! content on every change. Password manager content is skipped.
+//! A thread polls `GetClipboardSequenceNumber` (cheap, no window needed; on a Mac the pasteboard's change count) and
+//! reads the content on every change. Password manager content is skipped.
 //! History lives in memory only and is empty after a restart (privacy).
 
 use std::io::Cursor;
@@ -9,29 +9,49 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use arboard::{Clipboard, ImageData};
 use base64::Engine;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+#[cfg(windows)]
 use windows::core::w;
+#[cfg(windows)]
 use windows::Win32::Foundation::HGLOBAL;
+#[cfg(windows)]
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW,
 };
+#[cfg(windows)]
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+#[cfg(windows)]
+use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VK_CONTROL, VK_V};
+#[cfg(windows)]
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+use crate::now_ms;
+
+// The Win32 name on a Mac too, so the call sites below are the same on both.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(non_snake_case)]
+unsafe fn GetClipboardSequenceNumber() -> u32 {
+    crate::native::pasteboard_change_count()
+}
 
 const MAX_ITEMS: usize = 40;
 /// Only the newest images are kept (stored as PNG, a screenshot is roughly 0.5–3 MB).
 const MAX_IMAGES: usize = 8;
+/// Texts above this (a whole log file) are not kept: 40 of them would sit in memory for days.
+const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 const THUMB_SIZE: u32 = 240;
 const PREVIEW_CHARS: usize = 400;
 const POLL: Duration = Duration::from_millis(300);
 /// Larger image files are not loaded for a preview.
 const MAX_THUMB_FILE_BYTES: u64 = 40 * 1024 * 1024;
-const IMAGE_EXTENSIONS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"];
+/// Larger images (in pixels) are not kept: their RGBA copy and PNG encoding would take hundreds of MB.
+const MAX_IMAGE_PIXELS: usize = 64_000_000;
 
 enum Content {
     Text(String),
@@ -50,6 +70,9 @@ struct StoredImage {
 
 impl StoredImage {
     fn new(img: ImageData<'_>) -> Option<Self> {
+        if img.width.saturating_mul(img.height) > MAX_IMAGE_PIXELS {
+            return None;
+        }
         let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())?;
         let thumbnail = thumbnail(&rgba)?;
         let mut png = Vec::new();
@@ -139,12 +162,12 @@ pub fn clipboard_mode(mode: &str, app: AppHandle, state: State<'_, ClipboardStat
 pub fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>) -> Result<(), String> {
     {
         let mut entries = state.entries.lock().unwrap();
-        let index = entries.iter().position(|e| e.id == id).ok_or("Eintrag nicht gefunden")?;
+        let index = entries.iter().position(|e| e.id == id).ok_or("Entry not found")?;
         let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
         match &entries[index].content {
             Content::Text(t) => clipboard.set_text(t.clone()),
             Content::Image(img) => {
-                let rgba = img.rgba().ok_or("Bild unlesbar")?;
+                let rgba = img.rgba().ok_or("Cannot read image")?;
                 clipboard.set_image(ImageData { width: img.width as usize, height: img.height as usize, bytes: rgba.into_raw().into() })
             }
             Content::Files(files) => clipboard.set().file_list(files),
@@ -159,6 +182,71 @@ pub fn clipboard_copy(id: u64, app: AppHandle, state: State<'_, ClipboardState>)
     }
     emit(&app, &state);
     Ok(())
+}
+
+/// Like `clipboard_copy`, then pastes the entry into the app that had the keyboard before the notch opened, as Win+V does; from a
+/// bar's panel, into the app its Esc gives the keyboard back to (taskbar/tasks.rs `release`), as the notch notes only its own.
+/// False when there is no such app, or a Mac has not allowed Crest to press keys: the entry is then only copied.
+#[tauri::command]
+pub fn clipboard_paste(id: u64, app: AppHandle, window: WebviewWindow, state: State<'_, ClipboardState>) -> Result<bool, String> {
+    clipboard_copy(id, app.clone(), state)?;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if !crate::native::may_press_keys() {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    let back = if crate::taskbar::bar::is_bar_label(window.label()) { crate::taskbar::tasks::release() } else { crate::return_keyboard(&app) };
+    // A Mac has no bar.
+    #[cfg(not(windows))]
+    let back = {
+        let _ = window;
+        crate::return_keyboard(&app)
+    };
+    let Some(target) = back else { return Ok(false) };
+    // Off the main thread: a Mac brings the app forward only once that thread runs again.
+    thread::spawn(move || {
+        #[cfg(windows)]
+        let front = || unsafe { GetForegroundWindow() }.0 as isize;
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let front = || crate::native::frontmost_pid() as isize;
+        // Pressed only once the app is in front, or the keys would land in whatever is.
+        if wait_for(Duration::from_millis(500), || front() == target) {
+            press_paste();
+        }
+    });
+    Ok(true)
+}
+
+/// Polls `ready` every 10 ms for up to `limit`: whether it held in time.
+fn wait_for(limit: Duration, mut ready: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        if ready() {
+            return true;
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(windows)]
+fn press_paste() {
+    unsafe { SendInput(&ctrl_v(), std::mem::size_of::<INPUT>() as i32) };
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use crate::native::press_paste;
+
+/// Ctrl+V as four key events. Virtual keys, so the keyboard layout doesn't matter.
+#[cfg(windows)]
+fn ctrl_v() -> [INPUT; 4] {
+    let key = |vk, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } },
+    };
+    [key(VK_CONTROL, Default::default()), key(VK_V, Default::default()), key(VK_V, KEYEVENTF_KEYUP), key(VK_CONTROL, KEYEVENTF_KEYUP)]
 }
 
 #[tauri::command]
@@ -183,28 +271,36 @@ pub struct Preview {
 
 const PREVIEW_SIZE: u32 = 1400;
 
-#[tauri::command]
-pub async fn clipboard_preview(id: u64, state: State<'_, ClipboardState>) -> Result<Option<Preview>, String> {
-    // Copy the image data and release the lock right away; encoding takes a while.
-    enum Source {
-        Png(Vec<u8>),
-        File(PathBuf),
-    }
-    let source = {
+/// An entry's picture: a copied image's PNG, or the first image among copied files.
+enum Picture {
+    Png(Vec<u8>),
+    File(PathBuf),
+}
+
+impl Picture {
+    /// Copied out of the history, so the lock goes before the slow decode. None for text, an entry that is gone, files without an image.
+    fn of(state: &ClipboardState, id: u64) -> Option<Self> {
         let entries = state.entries.lock().unwrap();
-        let Some(entry) = entries.iter().find(|e| e.id == id) else { return Ok(None) };
-        match &entry.content {
-            Content::Image(img) => Some(Source::Png(img.png.clone())),
-            Content::Files(files) => files.iter().find(|p| is_image_file(p)).cloned().map(Source::File),
+        match &entries.iter().find(|e| e.id == id)?.content {
+            Content::Image(img) => Some(Self::Png(img.png.clone())),
+            Content::Files(files) => files.iter().find(|p| is_image_file(p)).cloned().map(Self::File),
             Content::Text(_) => None,
         }
-    };
-    let Some(source) = source else { return Ok(None) };
+    }
+
+    fn rgba(self) -> Option<image::RgbaImage> {
+        Some(match self {
+            Self::Png(png) => image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.to_rgba8(),
+            Self::File(path) => image::open(path).ok()?.to_rgba8(),
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn clipboard_preview(id: u64, state: State<'_, ClipboardState>) -> Result<Option<Preview>, String> {
+    let Some(source) = Picture::of(&state, id) else { return Ok(None) };
     tauri::async_runtime::spawn_blocking(move || {
-        let rgba = match source {
-            Source::Png(png) => image::load_from_memory_with_format(&png, image::ImageFormat::Png).ok()?.to_rgba8(),
-            Source::File(path) => image::open(path).ok()?.to_rgba8(),
-        };
+        let rgba = source.rgba()?;
         let (width, height) = rgba.dimensions();
         let scale = (PREVIEW_SIZE as f32 / width.max(height) as f32).min(1.0);
         let (w, h) = (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1));
@@ -217,22 +313,98 @@ pub async fn clipboard_preview(id: u64, state: State<'_, ClipboardState>) -> Res
     .map_err(|e| e.to_string())
 }
 
-/// Ctrl+V in Shelf/Converter: files from the clipboard as paths. A copied image
-/// (screenshot) is saved as PNG under Pictures/Notch and that path is returned.
+/// What an image entry says in words: `what` "text" reads it with Windows' OCR, a line to a line; "qr" is the first QR code in it.
+/// None for an entry without a picture, or nothing of that kind in it. Errors: "unsupported" (OCR off Windows), "no-ocr",
+/// "failed", "unknown".
 #[tauri::command]
-pub async fn clipboard_paste_files() -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn clipboard_read(id: u64, what: String, state: State<'_, ClipboardState>) -> Result<Option<String>, String> {
+    let Some(picture) = Picture::of(&state, id) else { return Ok(None) };
+    match what.as_str() {
+        "qr" => tauri::async_runtime::spawn_blocking(move || picture.rgba().and_then(|img| qr_in(&img))).await.map_err(|e| e.to_string()),
+        "text" => ocr_text(picture).await,
+        _ => Err("unknown".into()),
+    }
+}
+
+fn qr_in(img: &image::RgbaImage) -> Option<String> {
+    crate::qr::decode(img.width() as usize, img.height() as usize, &crate::qr::luma_over_white(img.as_raw()))
+}
+
+#[cfg(windows)]
+async fn ocr_text(picture: Picture) -> Result<Option<String>, String> {
+    let read = move || picture.rgba().ok_or_else(|| "failed".to_string()).and_then(|img| crate::capture::find::read_picture(&img));
+    let text = tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())??;
+    Ok((!text.trim().is_empty()).then_some(text))
+}
+
+#[cfg(not(windows))]
+async fn ocr_text(_: Picture) -> Result<Option<String>, String> {
+    Err("unsupported".into())
+}
+
+/// Opens an image entry's QR code in the browser when it is a web link (`web_link`), read again here: the page never names the
+/// address that opens. Errors: "no-qr", "not-a-link".
+#[tauri::command]
+pub async fn clipboard_open_qr(id: u64, state: State<'_, ClipboardState>) -> Result<(), String> {
+    let picture = Picture::of(&state, id).ok_or("no-qr")?;
+    let text = tauri::async_runtime::spawn_blocking(move || picture.rgba().and_then(|img| qr_in(&img))).await.map_err(|e| e.to_string())?.ok_or("no-qr")?;
+    let url = web_link(&text).ok_or("not-a-link")?;
+    crate::open_url(url.as_str())
+}
+
+/// A QR code's text that opens: an http or https address with a host and no name or password before it (`user@` can pass
+/// one site off as another). Anything else (a Wi-Fi network, a sign-in secret, another scheme) never opens.
+fn web_link(text: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(text.trim()).ok()?;
+    let fine = matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty()) && url.username().is_empty() && url.password().is_none();
+    fine.then_some(url)
+}
+
+/// Texts above this are not handed out for decoding (src/features/clipboard/decode.ts looks at 100 KB at most).
+const MAX_DECODE_BYTES: usize = 100_000;
+
+/// The whole text of a text or link entry, for the decode chips: the list only carries the first `PREVIEW_CHARS`
+/// characters. None for other entries, entries that are gone and texts over `MAX_DECODE_BYTES`.
+#[tauri::command]
+pub fn clipboard_text(id: u64, state: State<'_, ClipboardState>) -> Option<String> {
+    let entries = state.entries.lock().unwrap();
+    match &entries.iter().find(|e| e.id == id)?.content {
+        Content::Text(t) if t.len() <= MAX_DECODE_BYTES => Some(t.trim().to_string()),
+        _ => None,
+    }
+}
+
+/// Ctrl+V in Shelf/Converter: files from the clipboard as paths. A copied image
+/// (screenshot) is saved as PNG under Pictures/Crest and that path is returned.
+#[tauri::command]
+pub async fn clipboard_paste_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    // The Pictures known folder: moved by the user or by OneDrive backup, it is not always ~/Pictures.
+    let pictures = tauri::Manager::path(&app).picture_dir().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
         let mut clipboard = Clipboard::new().map_err(|e| e.to_string())?;
         if let Ok(files) = clipboard.get().file_list() {
+            // The Shelf takes files only, so a copied folder counts as nothing to paste (and not as a silent success).
+            let files: Vec<_> = files.iter().filter(|p| p.is_file()).collect();
             if !files.is_empty() {
                 return Ok(files.iter().map(|p| p.display().to_string()).collect());
             }
         }
+        // Like the history: Office adds an image of the cells to text, so copied text wins and becomes a text card.
+        if clipboard.get_text().is_ok_and(|t| !t.trim().is_empty() && !is_url(t.trim())) {
+            return Ok(vec![]);
+        }
         let Ok(img) = clipboard.get_image() else { return Ok(vec![]) };
-        let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()).ok_or("Bild unlesbar")?;
-        let dir = pictures_dir().join("Notch");
+        let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned()).ok_or("Cannot read image")?;
+        let dir = pictures.join("Crest");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("Eingefügt {}.png", local_stamp()));
+        let stamp = local_stamp();
+        let mut path = dir.join(format!("Pasted {stamp}.png"));
+        for n in 2.. {
+            if !path.exists() {
+                break;
+            }
+            path = dir.join(format!("Pasted {stamp} ({n}).png"));
+        }
         rgba.save(&path).map_err(|e| e.to_string())?;
         Ok(vec![path.display().to_string()])
     })
@@ -240,16 +412,17 @@ pub async fn clipboard_paste_files() -> Result<Vec<String>, String> {
     .map_err(|e| e.to_string())?
 }
 
-fn pictures_dir() -> PathBuf {
-    let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    home.join("Pictures")
-}
-
 /// "2026-10-04 22-41-03" in local time (for file names).
+#[cfg(windows)]
 fn local_stamp() -> String {
     use windows::Win32::System::SystemInformation::GetLocalTime;
     let t = unsafe { GetLocalTime() };
     format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+#[cfg(not(windows))]
+fn local_stamp() -> String {
+    jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S").to_string()
 }
 
 pub fn spawn(app: AppHandle) {
@@ -268,12 +441,12 @@ pub fn spawn(app: AppHandle) {
 
             let mode = state.mode.load(Ordering::Relaxed);
             // Another app may hold the clipboard briefly; try again next round.
-            let content = if mode == MODE_OFF || formats.is_private() {
-                Some(None)
-            } else if mode == MODE_TEXT {
-                read_text()
-            } else {
-                read_content()
+            let private = if mode == MODE_OFF { Some(true) } else { formats.is_private() };
+            let content = match private {
+                None => None,
+                Some(true) => Some(None),
+                Some(false) if mode == MODE_TEXT => read_text(),
+                Some(false) => read_content(),
             };
             let Some(content) = content else { continue };
             *state.last_seq.lock().unwrap() = seq;
@@ -288,6 +461,7 @@ pub fn spawn(app: AppHandle) {
 
 /// Formats password managers (KeePass, 1Password, Bitwarden …) use to mark content
 /// as "don't record".
+#[cfg(windows)]
 struct PrivateFormats {
     /// Presence alone means: don't record.
     exclude: [u32; 2],
@@ -295,6 +469,7 @@ struct PrivateFormats {
     can_include: u32,
 }
 
+#[cfg(windows)]
 impl PrivateFormats {
     fn register() -> Self {
         unsafe {
@@ -308,16 +483,37 @@ impl PrivateFormats {
         }
     }
 
-    fn is_private(&self) -> bool {
+    /// `None` = the clipboard is held by another app right now (retry).
+    fn is_private(&self) -> Option<bool> {
         let available = |f: u32| f != 0 && unsafe { IsClipboardFormatAvailable(f) }.is_ok();
         if self.exclude.iter().any(|&f| available(f)) {
-            return true;
+            return Some(true);
         }
-        available(self.can_include) && read_dword(self.can_include) == Some(0)
+        if !available(self.can_include) {
+            return Some(false);
+        }
+        Some(read_dword(self.can_include)? == Some(0))
     }
 }
 
-fn read_dword(format: u32) -> Option<u32> {
+/// On a Mac the marks are pasteboard types, read on each change (macos/mod.rs).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+struct PrivateFormats;
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl PrivateFormats {
+    fn register() -> Self {
+        PrivateFormats
+    }
+
+    fn is_private(&self) -> Option<bool> {
+        Some(crate::native::pasteboard_is_private())
+    }
+}
+
+/// `None` = the clipboard could not be opened; `Some(None)` = the format holds no DWORD.
+#[cfg(windows)]
+fn read_dword(format: u32) -> Option<Option<u32>> {
     unsafe {
         OpenClipboard(None).ok()?;
         let value = GetClipboardData(format).ok().and_then(|handle| {
@@ -328,7 +524,7 @@ fn read_dword(format: u32) -> Option<u32> {
             value
         });
         let _ = CloseClipboard();
-        value
+        Some(value)
     }
 }
 
@@ -341,13 +537,19 @@ fn read_content() -> Option<Option<Content>> {
         }
     }
     let text = clipboard.get_text().ok().filter(|t| !t.trim().is_empty());
-    let image = clipboard.get_image().ok();
+    if text.as_ref().is_some_and(|t| t.len() > MAX_TEXT_BYTES) {
+        return Some(None);
+    }
+    // Browsers often add the image URL as text on "Copy image", so the image wins.
+    // Office adds an image of the cells to text, so text wins there, and that image is not even decoded.
+    let image = match &text {
+        Some(t) if !is_url(t.trim()) => None,
+        _ => clipboard.get_image().ok(),
+    };
 
     Some(match (text, image) {
-        // Browsers often add the image URL as text on "Copy image", so the image wins.
-        // Office adds an image of the cells to text, so text wins there.
-        (Some(t), Some(img)) if is_url(t.trim()) => StoredImage::new(img).map(Content::Image),
-        (Some(t), _) => Some(Content::Text(t)),
+        (Some(_), Some(img)) => StoredImage::new(img).map(Content::Image),
+        (Some(t), None) => Some(Content::Text(t)),
         (None, Some(img)) => StoredImage::new(img).map(Content::Image),
         (None, None) => None,
     })
@@ -356,7 +558,7 @@ fn read_content() -> Option<Option<Content>> {
 /// Text only (no files, no image is read or encoded).
 fn read_text() -> Option<Option<Content>> {
     let mut clipboard = Clipboard::new().ok()?;
-    Some(clipboard.get_text().ok().filter(|t| !t.trim().is_empty()).map(Content::Text))
+    Some(clipboard.get_text().ok().filter(|t| !t.trim().is_empty() && t.len() <= MAX_TEXT_BYTES).map(Content::Text))
 }
 
 fn is_url(text: &str) -> bool {
@@ -364,12 +566,21 @@ fn is_url(text: &str) -> bool {
         && (text.starts_with("http://") || text.starts_with("https://") || text.starts_with("www."))
 }
 
-fn add(state: &ClipboardState, content: Content) {
-    let mut entries = state.entries.lock().unwrap();
+/// The same text, or the same picture: copying an entry back from the history must not add it a second time. Pictures are
+/// compared by size and PNG bytes, which is exact because the encoder gives the same bytes for the same pixels.
+fn same(a: &Content, b: &Content) -> bool {
+    match (a, b) {
+        (Content::Text(a), Content::Text(b)) => a == b,
+        (Content::Image(a), Content::Image(b)) => a.width == b.width && a.height == b.height && a.png == b.png,
+        _ => false,
+    }
+}
 
-    // Same text copied again: move the existing entry to the top.
-    if let Content::Text(new) = &content {
-        if let Some(i) = entries.iter().position(|e| matches!(&e.content, Content::Text(t) if t == new)) {
+fn add(state: &ClipboardState, content: Content) {
+    // Same text or picture copied again: move the existing entry to the top.
+    if matches!(content, Content::Text(_) | Content::Image(_)) {
+        let mut entries = state.entries.lock().unwrap();
+        if let Some(i) = entries.iter().position(|e| same(&e.content, &content)) {
             let mut entry = entries.remove(i);
             entry.item.copied_at = now_ms();
             entries.insert(0, entry);
@@ -382,7 +593,9 @@ fn add(state: &ClipboardState, content: Content) {
         *next += 1;
         *next
     };
+    // Outside the lock: a file thumbnail decodes an image and would block the history commands.
     let Some(item) = describe(id, &content) else { return };
+    let mut entries = state.entries.lock().unwrap();
     entries.insert(0, Entry { id, content, item });
 
     let mut images = 0;
@@ -437,17 +650,28 @@ fn describe(id: u64, content: &Content) -> Option<ClipItem> {
 pub fn is_image_file(path: &Path) -> bool {
     path.extension()
         .map(|e| e.to_string_lossy().to_lowercase())
-        .is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str()))
+        .is_some_and(|e| crate::convert::IMAGE_IN.contains(&e.as_str()))
 }
 
 pub fn file_thumbnail(path: &Path) -> Option<String> {
-    if std::fs::metadata(path).ok()?.len() > MAX_THUMB_FILE_BYTES {
+    let meta = std::fs::metadata(path).ok()?;
+    if meta.len() > MAX_THUMB_FILE_BYTES {
         return None;
+    }
+    // Decoding a cloud-only file would download it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const OFFLINE: u32 = 0x1000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+        if meta.file_attributes() & (OFFLINE | RECALL_ON_DATA_ACCESS) != 0 {
+            return None;
+        }
     }
     thumbnail(&image::open(path).ok()?.to_rgba8())
 }
 
-fn thumbnail(rgba: &image::RgbaImage) -> Option<String> {
+pub(crate) fn thumbnail(rgba: &image::RgbaImage) -> Option<String> {
     let scale = (THUMB_SIZE as f32 / rgba.width().max(rgba.height()) as f32).min(1.0);
     let (w, h) = (((rgba.width() as f32 * scale) as u32).max(1), ((rgba.height() as f32 * scale) as u32).max(1));
     let small = image::imageops::thumbnail(rgba, w, h);
@@ -464,18 +688,70 @@ fn emit(app: &AppHandle, state: &ClipboardState) {
     let _ = app.emit("clipboard://update", items(state));
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_web_link_in_a_qr_code_opens() {
+        let opens = |t: &str| super::web_link(t).map(|u| u.to_string());
+        assert_eq!(opens(" https://example.com/menu?table=12 ").as_deref(), Some("https://example.com/menu?table=12"));
+        assert_eq!(opens("http://192.168.1.20:8080/").as_deref(), Some("http://192.168.1.20:8080/"));
+        for no in [
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/cmd.exe",
+            "ms-settings:privacy",
+            "otpauth://totp/Crest:me?secret=JBSWY3DPEHPK3PXP",
+            "WIFI:S:Home;T:WPA;P:secret;;",
+            "https://google.com@evil.example/",
+            "https://user:pass@example.com/",
+            "example.com",
+            "",
+        ] {
+            assert!(opens(no).is_none(), "{no}");
+        }
+    }
+
+    /// Windows' OCR on a real screenshot from the docs, light text on dark. Ignored by default: it needs an OCR language on the PC
+    /// (`cargo test --lib ocr_reads -- --ignored`).
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn ocr_reads_a_screenshot_line_by_line() {
+        let img = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/media/features/clipboard.png")).unwrap().to_rgba8();
+        let text = crate::capture::find::read_picture(&img).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(&"Clipboard") && lines.contains(&"Nothing copied yet"), "{text}");
+    }
+
+    #[test]
+    fn the_same_text_or_picture_is_one_entry() {
+        let image = |png: &[u8]| Content::Image(StoredImage { width: 2, height: 1, png: png.to_vec(), thumbnail: String::new() });
+        assert!(same(&image(b"a"), &image(b"a")));
+        assert!(!same(&image(b"a"), &image(b"b")), "other pixels");
+        assert!(!same(&image(b"a"), &Content::Text("a".into())));
+        assert!(same(&Content::Text("x".into()), &Content::Text("x".into())));
+        let other_size = Content::Image(StoredImage { width: 1, height: 2, png: b"a".to_vec(), thumbnail: String::new() });
+        assert!(!same(&image(b"a"), &other_size));
+    }
+
     use super::*;
 
-    /// A 4K "screenshot" tiled from a real one: round trip is lossless and far smaller than RGBA.
+    /// A UI-like tile: flat panels with rows of pseudo-random "glyphs" (fixed seed), like a window of text.
+    fn ui_tile() -> image::RgbaImage {
+        let mut seed = 0x2545_f491u32;
+        let mut next = move || { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; seed };
+        let glyphs: Vec<u32> = (0..64 * 40).map(|_| next()).collect();
+        image::RgbaImage::from_fn(512, 320, |x, y| {
+            let panel = if x < 140 { [32, 33, 38, 255] } else { [24, 24, 28, 255] };
+            let (col, row) = (x / 8, y / 8);
+            let ink = y % 8 < 6 && x % 8 < 6 && glyphs[(row * 64 + col) as usize % glyphs.len()] % 3 != 0;
+            image::Rgba(if ink && y > 24 { [220, 222, 228, 255] } else { panel })
+        })
+    }
+
+    /// A 4K "screenshot" tiled from a UI-like tile: round trip is lossless and far smaller than RGBA.
     #[test]
     fn stored_image_is_lossless_and_compact() {
-        let tile = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/media/vault-passwords.png")).unwrap().to_rgba8();
+        let tile = ui_tile();
         let (w, h) = (3840, 2160);
         let shot = image::RgbaImage::from_fn(w, h, |x, y| *tile.get_pixel(x % tile.width(), y % tile.height()));
         let raw = shot.as_raw().len();
@@ -492,5 +768,30 @@ mod tests {
         assert!(back == shot, "pixels changed");
         assert!(stored.png.len() * 5 < raw, "not compressed enough");
         assert!(stored.thumbnail.starts_with("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn wait_for_stops_once_ready() {
+        let mut polls = 0;
+        assert!(wait_for(Duration::from_secs(5), || {
+            polls += 1;
+            polls == 3
+        }));
+        assert_eq!(polls, 3);
+    }
+
+    #[test]
+    fn wait_for_gives_up_after_the_limit() {
+        let started = std::time::Instant::now();
+        assert!(!wait_for(Duration::from_millis(60), || false));
+        assert!(started.elapsed() >= Duration::from_millis(60));
+    }
+
+    /// V let go before Ctrl: the other way round the app sees a plain "v" typed.
+    #[cfg(windows)]
+    #[test]
+    fn ctrl_v_lets_go_of_v_before_ctrl() {
+        let keys: Vec<_> = ctrl_v().iter().map(|i| unsafe { (i.Anonymous.ki.wVk, i.Anonymous.ki.dwFlags.contains(KEYEVENTF_KEYUP)) }).collect();
+        assert_eq!(keys, [(VK_CONTROL, false), (VK_V, false), (VK_V, true), (VK_CONTROL, true)]);
     }
 }

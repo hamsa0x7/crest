@@ -7,7 +7,7 @@
 //! - One frame can fire several of these events depending on the API, so each event
 //!   kind is counted separately and the highest count wins, never the sum.
 //! - Real-time ETW needs admin rights or membership in "Performance Log Users".
-//!   `fps_unlock` runs the app elevated once (UAC prompt shows "L4-Notchbar") and adds
+//!   `fps_unlock` runs the app elevated once (UAC prompt shows "Crest") and adds
 //!   the account to that group. Windows only applies group changes to new sign-ins,
 //!   so until then `gaming_fps` returns "relogin"; without membership "no-admin".
 //!   (Per-GUID ETW rights via EventAccessControl don't help: creating a real-time
@@ -74,18 +74,15 @@ pub struct Fps {
     error: Option<&'static str>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn gaming_fps() -> Fps {
     let mut c = counter().lock().unwrap();
     c.wanted_at = Some(Instant::now());
-    if c.error.is_some() && c.error_at.is_none_or(|t| t.elapsed() > RETRY) {
-        c.error = None;
-    }
-    if !c.running && c.error.is_none() {
-        c.running = true;
-        c.since = Some(Instant::now());
+    if begin_attempt(&mut c) {
         thread::spawn(run);
-        return Fps { fps: None, error: None };
+        // The last error stays until this attempt settles: cleared now, the unlock row in the settings vanished for a
+        // moment on every retry and the rows under it jumped (issue #17).
+        return Fps { fps: None, error: c.error };
     }
     if let Some(error) = c.error {
         return Fps { fps: None, error: Some(error) };
@@ -107,6 +104,16 @@ pub fn gaming_fps() -> Fps {
     };
     c.last = Some((pid, fps));
     Fps { fps: (fps > 0.0).then_some(fps), error: None }
+}
+
+/// Starts a counting attempt when none runs and there is no error, or the last one is old enough to retry.
+fn begin_attempt(c: &mut Counter) -> bool {
+    if c.running || (c.error.is_some() && c.error_at.is_some_and(|t| t.elapsed() <= RETRY)) {
+        return false;
+    }
+    c.running = true;
+    c.since = Some(Instant::now());
+    true
 }
 
 fn foreground_pid() -> u32 {
@@ -198,6 +205,8 @@ fn run() {
         stop_session(&name);
         return fail("failed");
     }
+    // Counting works now, so an error kept from an earlier attempt is over.
+    counter().lock().unwrap().error = None;
 
     // Watchdog: stop the session when nobody polls, so ProcessTrace returns.
     let watch_name = name.clone();
@@ -240,7 +249,7 @@ unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
 }
 
 /// One-time unlock: runs the app itself elevated (`--fps-unlock <SID>`) so the UAC
-/// prompt shows "L4-Notchbar" instead of PowerShell. The SID comes from this
+/// prompt shows "Crest" instead of PowerShell. The SID comes from this
 /// non-elevated process: with a standard account, a different admin account signs in
 /// at the UAC prompt, but this account is the one to unlock.
 ///
@@ -282,7 +291,7 @@ mod unlock {
     };
     use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
     use windows::Win32::Security::{
-        CheckTokenMembership, GetTokenInformation, LookupAccountSidW, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
+        CheckTokenMembership, GetTokenInformation, LookupAccountSidW, SidTypeUser, TokenUser, PSID, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::System::Diagnostics::Etw::{StartTraceW, CONTROLTRACE_HANDLE};
     use windows::Win32::System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject, INFINITE};
@@ -404,12 +413,26 @@ mod unlock {
         }
     }
 
+    unsafe fn is_user_account(psid: PSID) -> bool {
+        let (mut name, mut domain) = ([0u16; 256], [0u16; 256]);
+        let (mut name_len, mut domain_len) = (name.len() as u32, domain.len() as u32);
+        let mut kind = SID_NAME_USE::default();
+        LookupAccountSidW(PCWSTR::null(), psid, Some(PWSTR(name.as_mut_ptr())), &mut name_len, Some(PWSTR(domain.as_mut_ptr())), &mut domain_len, &mut kind).is_ok()
+            && kind == SidTypeUser
+    }
+
     /// In the elevated process: add the account to "Performance Log Users".
     pub fn grant(sid: &str) -> i32 {
         let Some(group) = log_users_name() else { return 2 };
         unsafe {
             let mut psid = PSID::default();
             if ConvertStringSidToSidW(PCWSTR(wide(sid).as_ptr()), &mut psid).is_err() {
+                return 2;
+            }
+            // Only a user account: anyone can start crest.exe --fps-unlock, and a group such as Everyone would give
+            // the whole PC the right to trace other programs.
+            if !is_user_account(psid) {
+                let _ = LocalFree(Some(HLOCAL(psid.0)));
                 return 2;
             }
             let entry = LOCALGROUP_MEMBERS_INFO_0 { lgrmi0_sid: psid };
@@ -429,5 +452,21 @@ mod unlock {
             stop_session(&name);
         }
         ok
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_keeps_the_last_error_until_it_settles() {
+        let mut c = Counter { error: Some("no-admin"), error_at: Some(Instant::now()), ..Default::default() };
+        assert!(!begin_attempt(&mut c), "a fresh error waits for RETRY");
+
+        c.error_at = Instant::now().checked_sub(RETRY + Duration::from_secs(1));
+        assert!(begin_attempt(&mut c));
+        assert_eq!(c.error, Some("no-admin"), "the settings row must not vanish while the retry runs");
+        assert!(!begin_attempt(&mut c), "one attempt at a time");
     }
 }
