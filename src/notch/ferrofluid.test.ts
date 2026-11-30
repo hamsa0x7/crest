@@ -89,9 +89,11 @@ test("computeFerrofluidPerimeterPath modulates bottom edge when audio spikes are
     spikeHeight: 8,
   });
 
-  // Generates quadratic curve segments for audio visualizer
+  // Generates quadratic curve segments for audio visualizer without backward bottom arc jumps
   assert.ok(spiked.includes("Q"));
   assert.ok(spiked.startsWith("M 17 0"));
+  assert.ok(spiked.includes("A 17 17 0 0 0 17 34 L 17 34"));
+  assert.ok(spiked.includes("L 383 34 A 17 17 0 0 0 400 17"));
   assert.ok(spiked.endsWith("Z"));
 });
 

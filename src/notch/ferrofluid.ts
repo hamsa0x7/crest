@@ -200,7 +200,7 @@ export function computeFerrofluidPerimeterPath(
     return `M ${-ear} 0 C ${Number((-ear * 0.45).toFixed(2))} 0, 0 ${Number((ear * 0.45).toFixed(2))}, 0 ${ear} L 0 ${h - r} A ${r} ${r} 0 0 0 ${startX} ${baseH} ${bottomCurve} A ${r} ${r} 0 0 0 ${w} ${h - r} L ${w} ${ear} C ${w} ${rcp1y}, ${rcp2x} 0, ${w + ear} 0`;
   }
 
-  return `M ${rt} 0 L ${w - rt} 0 A ${rt} ${rt} 0 0 1 ${w} ${rt} L ${w} ${h - r} A ${r} ${r} 0 0 1 ${endX} ${baseH} ${bottomCurve} A ${r} ${r} 0 0 1 0 ${h - r} L 0 ${rt} A ${rt} ${rt} 0 0 1 ${rt} 0 Z`;
+  return `M ${rt} 0 A ${rt} ${rt} 0 0 0 0 ${rt} L 0 ${h - r} A ${r} ${r} 0 0 0 ${startX} ${baseH} ${bottomCurve} A ${r} ${r} 0 0 0 ${w} ${h - r} L ${w} ${rt} A ${rt} ${rt} 0 0 0 ${w - rt} 0 Z`;
 }
 
 /** Single success droplet bead instance. */
