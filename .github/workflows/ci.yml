@@ -1,0 +1,44 @@
+name: CI
+
+# Checks every pull request and every push to main or to a release branch (rel-*), so a failing test or a missing translation shows up before a
+# release. The release workflow keeps its own Test steps as a second defence.
+on:
+  push:
+    branches: [main, "rel-*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri
+      # What the Linux build links against (CONTRIBUTING.md, Build from source).
+      - name: Linux build libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libasound2-dev libudev-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run i18n
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --lib

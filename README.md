@@ -1,183 +1,276 @@
-<h1 align="center">L4-Notchbar</h1>
+<p align="center">
+  <img src="icons8-cupcake-100.png" alt="Cupcake logo" width="100" height="100" />
+</p>
+
+<h1 align="center">Cupcake</h1>
 
 <p align="center">
-  <b>Windows never had a Dynamic Island. Now it does.</b>
+  <b>A Dynamic Island for the top of your screen on Windows and macOS, and a taskbar of its own on Windows.</b>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linux5Real/L4-Windows-NotchBar/releases/latest"><img src="https://img.shields.io/github/v/release/Linux5Real/L4-Windows-NotchBar?style=flat-square&label=release&color=111" alt="Latest release" /></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-111?style=flat-square" alt="Windows 10 and 11" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-111?style=flat-square" alt="GPL-3.0" /></a>
+  <a href="https://apps.microsoft.com/detail/9N2KXJ2924KS?referrer=appbadge&mode=full"><img src="docs/media/store/get-it-from-microsoft-dark.svg" width="161" height="44" alt="Get it from Microsoft"></a>
+  <a href="https://github.com/hamsa0x7/cupcake/releases/latest"><img src="docs/media/badges/platforms-store.svg" width="161" height="44" alt="Platforms: Windows, Windows on Arm, macOS"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Linux5Real/L4-Windows-NotchBar/releases/latest"><b>Download</b></a>
+  <a href="https://github.com/hamsa0x7/cupcake/releases/latest"><img src="https://img.shields.io/github/v/release/hamsa0x7/cupcake?style=flat&label=release&color=7B61FF&logo=github&logoColor=white" alt="Latest release" /></a>
+  <a href="https://github.com/hamsa0x7/cupcake/releases"><img src="https://img.shields.io/github/downloads/hamsa0x7/cupcake/total?style=flat&label=downloads&color=2EA44F&logo=github&logoColor=white" alt="Total downloads" /></a>
+  <a href="https://github.com/hamsa0x7/cupcake/stargazers"><img src="https://img.shields.io/github/stars/hamsa0x7/cupcake?style=flat&color=FFD700&logo=github&logoColor=white" alt="GitHub stars" /></a>
+  <a href="src/i18n"><img src="https://img.shields.io/badge/languages-EN%20%C2%B7%20ZH%20%C2%B7%20ES%20%C2%B7%20HI%20%C2%B7%20AR%20%C2%B7%20FR%20%C2%B7%20PT%20%C2%B7%20RU%20%C2%B7%20JA%20%C2%B7%20DE%20%C2%B7%20IT-D9480F?style=flat&logo=googletranslate&logoColor=white" alt="Languages: English, Simplified Chinese, Spanish, Hindi, Arabic, French, Portuguese, Russian, Japanese, German, Italian" /></a>
+  <a href="https://github.com/hamsa0x7"><img src="https://img.shields.io/badge/sponsor-GitHub%20Sponsors-E0559E?style=flat&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
+</p>
+
+<p align="center">
+  <a href="README.zh-CN.md"><img src="https://img.shields.io/badge/README-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0078D4?style=flat" alt="简体中文 README" /></a>
+</p>
+
+<p align="center">
+  <a href="https://crestisland.app/"><b>Website</b></a>
   &nbsp;·&nbsp;
-  <a href="#what-it-does"><b>Features</b></a>
+  <a href="https://github.com/hamsa0x7/cupcake/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/Linux5Real/L4-Windows-NotchBar/issues/new"><b>Suggest an idea</b></a>
+  <a href="#features"><b>Features</b></a>
+  &nbsp;·&nbsp;
+  <a href="#your-data-stays-on-your-pc"><b>Privacy</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/hamsa0x7/cupcake/issues/new/choose"><b>Suggest an idea</b></a>
 </p>
 
-https://github.com/user-attachments/assets/0883a7b8-6197-4a75-9c49-da58bf644983
-
-A Dynamic-Island-style notch for Windows. It sits at the top of your screen, stays out of the way until you need it, and opens on hover, click or **Ctrl + Alt + Space**.
-
-Inside: music controls with a live equalizer, a vault for passwords and 2FA codes, live weather, your Discord call, your portfolio, an AI chat (Claude, ChatGPT and more) with your usage limits, clipboard history, a file shelf, a file and unit converter, timers, to-dos and notes, live hardware stats with FPS for games, and privacy dots for mic, camera and screen recording.
-
-Make it yours: reorder or hide any tool, move the notch, pick the monitor, hide it automatically in fullscreen apps, or triple-click it to fade it out when it's in the way. All of that in a single executable of a few megabytes, with smooth animations throughout.
-
-> [!TIP]
-> **Missing something?** If you have an idea for a new tool, a feature you'd love to see or something that bugs you, just [open an issue](https://github.com/Linux5Real/L4-Windows-NotchBar/issues/new) and describe it. Every idea is welcome.
-
-## What it does
-
-### Windows and system
-
-- **Overview** is a small control center: time, weather, what is playing right now, Windows focus and a volume slider.
-- **Now Playing** controls anything with a Windows media session (Spotify, browser players and so on) and shows cover, title, progress and a live equalizer driven by the actual audio output.
-- **Clipboard** keeps a history of text, links, images and files, with filters and previews. Password managers are excluded on purpose, and nothing is written to disk.
-- **Shelf** is a parking spot for files. Drop them onto the Notch or press Ctrl + V, then open, copy or reveal them later.
-- **Hardware** shows live CPU, RAM, GPU, VRAM and ping, with history that keeps recording while the Notch is closed.
-- **Gaming mode** puts FPS, CPU, GPU and RAM into the closed Notch, always or only while a fullscreen app runs. FPS works for DirectX, OpenGL and Vulkan games. Windows only allows this for members of the *Performance Log Users* group: click **Settings → Display → Unlock FPS** once, confirm the Windows prompt, then sign out and back in. A lock icon in the Notch means this step is still missing.
-- **Privacy dots** turn green when the microphone or camera is in use and red while the screen is being recorded, like on an iPhone.
-
-### Services
-
-- **Ask** is a chat with Claude, ChatGPT, OpenRouter or any OpenAI-compatible endpoint, with streaming and adjustable reasoning effort.
-- **AI usage** shows your subscription limits for Claude, ChatGPT, Gemini and Cursor.
-- **Weather** gives current conditions and a 7-day forecast through Open-Meteo. No API key needed.
-- **Portfolio** connects to Trading 212 and shows profit and loss and a history chart, live or in demo mode. The app only reads, it never trades.
-- **Discord** shows your current voice call with speaking members and buttons for mute, deafen and hang up. In the closed Notch, a green equalizer plays while someone talks.
-
-### Local and offline
-
-- **Timer** with focus and break presets, custom durations, six alarm sounds and a running countdown in the closed Notch. An expired timer stays visible until you dismiss it.
-- **To-dos** and **notes** live on your machine and need no account.
-- **Converter** handles units, images (PNG, JPG, WebP, ICO, BMP, DDS), documents (PDF, DOCX, TXT, Markdown, HTML), spreadsheets (XLSX, CSV, JSON) and audio or video if ffmpeg is installed.
-
-## New in 1.1: Vault
-
-Passwords and two-factor codes, one hover away and encrypted on your PC.
-
-<p>
-  <img src="docs/media/vault-passwords.png" width="49%" alt="Saved passwords, one of them shown after entering the PIN" />
-  <img src="docs/media/vault-2fa.png" width="49%" alt="Live 2FA codes with a countdown ring" />
+<p align="center">
+  <a href="https://crestisland.app/"><img src="https://img.shields.io/badge/try%20it-in%20your%20browser-FFC75F?style=for-the-badge&labelColor=0F1015" alt="Try Cupcake in your browser" /></a>
 </p>
 
-- **Passwords** with name and username or email. Copy either one with a click, show or edit the password, or let the generator create a strong one.
-- **2FA codes** with a live countdown. Screenshot the QR code (Win + Shift + S) and press **Ctrl + V**, or type the key, then name it.
-- **4-digit PIN** before anything secret is shown or copied, adjustable for passwords and 2FA separately in **Settings → Tools → Vault**. Five wrong tries lock it for 30 seconds, doubling from there.
-- **Never in clipboard history.** Copies skip the Notch clipboard and Windows' Win + V history, and passwords and codes leave the clipboard after 30 seconds.
-- **Local only**, encrypted with Windows DPAPI and bound to your Windows account. Forgot the PIN? **Reset vault** in settings deletes everything; there is no back door.
-- **Windows Hello (new in 1.2, optional):** unlock with face, fingerprint or Windows PIN instead of the vault PIN. Secrets are then additionally encrypted with a key from your PC's security chip, so even malware running as you can't read them without your confirmation.
+https://github.com/user-attachments/assets/173a5d5a-a930-4bba-ab91-0a4b0269fbba
 
-<p>
-  <img src="docs/media/vault-hello.png" width="49%" alt="The vault asking for Windows Hello" />
-  <img src="docs/media/vault-hello-settings.png" width="49%" alt="Windows Hello switch in the vault settings" />
+## What it is
+
+A notch at the edge of your Windows or Mac screen that opens on hover, click or **Ctrl + Alt + Space** and holds the tools you reach for all day: about thirty of them, each one on or off as you like. On Windows, Crest can also take the place of the taskbar, with the same tools as widgets beside your apps. Free and open source, no account, nothing to pay.
+
+The video above shows the notch, the taskbar and Pomelo in a minute, and [the demo on the project page](https://crestisland.app/) lets you try every tool in your browser before you install anything.
+
+<p align="center"><img src="docs/media/features/desktop.png" alt="Crest on a Windows desktop: the notch open on Hardware, with CPU, GPU, RAM, the drive, network, power, battery, ping and the busiest processes, in the Material style with Liquid Glass, and Crest's taskbar along the bottom with its widgets, Start and the apps in the middle, the tray and the clock" width="960" /></p>
+
+Closed, Cupcake is a single row: the song, a running timer, your AI limits, CPU, RAM and GPU, the network, the battery, the clock, the weather, the next meeting. When something happens it turns into a card for a few seconds, then goes back. On Windows the taskbar can stand in for the Windows one: Start and your apps in the middle, live previews of their windows, and the same readings and tools as widgets around them (not in the Microsoft Store version for now).
+
+<p align="center">
+  <img src="docs/media/features/notice-code.png" alt="A notice from a bank app in the closed notch with a one-time code and a Copy code button" width="560" /><br />
+  <img src="docs/media/features/notice-break.png" alt="A break reminder in the closed notch: look 20 feet away for 20 seconds, with Skip and Snooze buttons" width="560" /><br />
+  <img src="docs/media/features/downloads.png" alt="Three downloads in progress in the closed notch, 1.2 GB at 18.6 MB/s" width="318" />
+  <img src="docs/media/features/caps-lock.png" alt="Caps Lock on, shown for a moment in the closed notch" width="236" />
 </p>
 
-The vault is off by default; turn it on under **Settings → Tools**.
+## What's new in 1.4.0
+
+<p align="center"><img src="docs/media/features/crest-1.4.gif" alt="Crest 1.4: a File Explorer window slides under the taskbar's Liquid Glass +, the Pomelo wheel opens over a photo dragged in File Explorer and the photo is dropped on WEBP, and the Files tool in the notch converts four photos to WebP" width="760" /></p>
+
+- **Search or open** on the taskbar finds apps, settings, widgets, files and quick answers, and with Ask it does what a sentence says ("set the volume to 30").
+- **Pomelo comes to Crest**: the **Files** tool converts and edits images, PDFs, audio and video, and the **Pomelo wheel** works on files dragged in File Explorer. Both run on Pomelo's engine, a separate program Crest downloads only when you ask. Windows only.
+- **Translate**, a new tool, on the PC with the lyrics' offline models.
+- **Stocks and your Portfolio** in the crypto widget, the battery, Wi-Fi and volume drawn as on an iPhone and a Mac, **Keep room for the bar** on every shape, and auto-hide only on the screen you're working on.
+- **Behind other windows** keeps the notch under every window, and Overview gets **Hibernate**.
+
+The [1.4.0 release](https://github.com/andrealo20/crest/releases/tag/v1.4.0) has the downloads and the full notes, with the fixes and the issue behind each change.
+
+## What's new in 1.3.3
+
+- **Text and QR codes from copied images** in the Clipboard: Copy text, and a link opens in the browser. All of it on this PC.
+- **One amount in several currencies** in the Converter, up to eight at once.
+- **Arrow keys between tools** while the notch is open, Alt + arrows inside a text field (Cmd + Option on a Mac).
+- **Opens on**: the notch opens on the live activity, the tool open last or one tool every time. The Launcher gets an icon size and a switch for the names.
+- **On the taskbar**, emptying the Recycle Bin asks once in Crest's own panel, Search goes beside Start, Input language shows for Chinese, Japanese and Korean too, and Windows' own status icons stay out of the tray.
+
+The [1.3.3 release](https://github.com/andrealo20/crest/releases/tag/v1.3.3) has the downloads and the full notes, with the fixes and the issue behind each change.
+
+## What's new in 1.3.2
+
+<p align="center">
+  <img src="docs/media/features/taskbar-1.3.2.png" alt="Crest's taskbar in 1.3.2: on the left a song with its cover and controls, Screen Time at 3 h 05 min and the CPU and GPU temperatures with their line; in the middle Start, File Explorer, a folder showing the icons of its four apps, Terminal, Notepad and Calculator; on the right the time in Tokyo, a battery ring at 72, the ^ of the notification area, Wi-Fi, volume and battery, the clock and the Crest button" width="960" /><br />
+  <img src="docs/media/features/folder-1.3.2.png" alt="The Creative folder open in a panel over the bar, with Photos, Paint, Music and Video, above its button among the pinned apps" width="340" />
+  <img src="docs/media/features/widgets-more-1.3.2.png" alt="A crowded bar with a button with four squares at its left end, open on a panel with the widgets that did not fit: an exchange rate, the batteries of three Bluetooth devices, the song with its controls and the battery ring" width="439" /><br />
+  <img src="docs/media/features/screen-time.png" alt="Screen Time for today: a day timeline from midnight to midnight with sunrise, sunset and two events, 4 h 58 min in all with a bar per hour, and the time in each of three apps" width="437" />
+  <img src="docs/media/features/wallpapers.png" alt="Wallpapers on its Collection page: a grid of photos from Unsplash, with Picture fit and Change automatically below" width="340" />
+</p>
+
+- **Folders on the taskbar**: hold a pinned app over another for a moment and both go into a folder, which opens in a panel over the bar. Open apps from a folder still show on the bar. Like everything new on the taskbar, on Windows and not in the Microsoft Store version for now.
+- **New widgets and faces** for the bar: top apps by CPU or memory, battery rings and cells, a network graph, Now Playing with cover and controls, the microphone, a stopwatch, the next to-do, the latest note, day, month and year progress, the date, world time, flip and segment clocks, weather details, the next days, sunrise and sunset, currencies, crypto, Screen Time, the day timeline, unread notifications, device batteries, temperatures with a 10-minute line, Keep awake and a wallpaper switcher.
+- **Windows buttons** for light or dark theme, the on-screen keyboard, the notification center, Do not disturb, recent files, a search box, desktop icons, Eject and the mobile hotspot.
+- **A Widget size slider**, and a button that opens the widgets the bar has no room for, while the clock always stays. Pinned tools such as Portfolio, Calc, Clipboard, Ask, the Launcher and the Recorder open in a panel over the bar.
+- **Screen Time**, off until you turn it on: the time you spend in each app, kept only on this PC for 30 days, with a Day timeline of your focus rounds, events, sunrise and sunset.
+- **Wallpapers** from Cupcake's collection or a folder of your own, for each screen, changed on a timer if you like. The collection's pictures are downloaded the first time you use them.
+- **In the notch**, the battery of your Bluetooth devices when it is closed, a Timer that goes up to 24 hours with your last three durations and a stopwatch with laps, and your local IP in Hardware, with the public one only when you ask.
+
+The [1.3.2 release](https://github.com/hamsa0x7/cupcake/releases/tag/v1.3.2) has the downloads and the full notes, with the issue behind each change.
+
+## What's new in 1.3.0
+
+<p align="center"><img src="docs/media/features/crest-1.3.gif" alt="Cupcake 1.3.0: a window slides under the taskbar's Liquid Glass + and bends through it, holding the pointer on an app shows live previews of its windows, the Cupcake menu opens with Task Manager, a widget is dragged along the bar, and the settings window in the Material style has contour lines moving behind its pages" width="760" /></p>
+
+- **A taskbar of its own**: Settings → Taskbar puts Cupcake's bar in place of the Windows taskbar, in four shapes (Docked, Floating, Capsule and Tiles), with your pinned apps and open windows, the Notification area and a quick panel for Wi-Fi, Bluetooth and the volume. On Windows, off by default, not in the Microsoft Store version for now.
+- **Live previews** of an app's windows above its button, and a Cupcake menu with Task Manager, Add widget and Auto-hide.
+- **Widgets from your tools** on the bar: Weather, Clock, Hardware and Timer, each in the version you pick, and buttons for the other tools. Drag them along the bar to move them.
+- **Liquid Glass +** for the bar, a strong lens along its edge over a live copy of the screen, so the windows moving under it bend through. On Windows 11 24H2 and later on x64, not in the Microsoft Store version for now.
+- **A Material style** for every Cupcake window: Material 3 colours from your theme, Google Sans Flex and Material Symbols, with contour lines moving behind the settings. On Windows and Mac.
+- **Settings in a window of their own**, and focus mode is back: three quick clicks put the notch aside, behind a switch that is off by default.
+- **AI quota rings** show the 5-hour session inside the weekly limit, and volume, brightness and the other indicators can show over full-screen apps too.
+
+The [1.3.0 release](https://github.com/hamsa0x7/cupcake/releases/tag/v1.3.0) has the downloads and the full notes, with the issue behind each change.
+
+## Features
+
+Every tool below lives in the same notch, and on Windows the taskbar can carry them too, as widgets and buttons. Pick yours in **Settings → Tools** and drag them into the order you like; the rest stays out of the way. The full guide, with the setup steps of each integration, is in [docs/features.md](docs/features.md).
+
+<p align="center"><img src="docs/media/features/tools.png" alt="Settings, Tools, in the Material style: every tool with its switch: Overview, Now Playing, Timer, To-Dos, Note, Clipboard, Shelf, Ask, Converter, Portfolio, AI Usage, Weather, Hardware, Discord, Vault, Water, Code scratchpad, Terminal, Launcher, GitHub, LeetCode, Calendar, Notices, Capture, Recorder, Camera, Habits, Colour, Clocks, Prompter, Agents and Calc" width="720" /></p>
+
+### The closed notch
+
+- **Three looks**: a notch that hugs the edge, a capsule you drag to any height, or a thin line with the song's progress. On the top, bottom, left or right edge, in the size you choose.
+- **The row** shows the parts you pick, in your order, rotating when they don't fit: cover, timer, title or the current lyric line, AI quota rings, CPU, RAM, GPU, network, power, battery, temperature, clock, GitHub, LeetCode, weather, the next event, downloads, and parts your own scripts set.
+- **Notices** take the row for a moment: a finished timer, a due to-do, a meeting about to start, a download or screenshot just saved, a quota alert, the charger, Bluetooth, the internet, Caps Lock, volume and brightness.
+- **Privacy dots** turn green while the microphone or camera is in use and red while the screen is recorded (on Windows only by its own capture tools and Store apps, since Windows keeps no record for desktop recorders).
+- **A pet** in a nest beside the notch, if you want one: it dances to the music and runs faster the busier the CPU is.
+
+### The taskbar
+
+- **In place of the Windows taskbar** (Settings → Taskbar, off by default, Windows only, not in the Microsoft Store version for now): Windows' Start, your pinned apps and open windows, the Notification area and the Crest menu with Task Manager, on every monitor. Turn it off, or quit Crest, and the Windows taskbar comes back.
+- **Four shapes**: Docked along the whole edge, Floating, a Capsule as wide as its buttons, or Tiles. Height, icon size, background and transparency are yours.
+- **Live previews** of an app's windows when the pointer rests on it, as in Windows 11.
+- **Folders**: hold a pinned app over another for half a second and the two make a folder, which opens in a panel over the bar. Drag apps in and out, rename it, or ungroup it.
+- **Widgets**: Weather, Clock, Hardware and Timer in the version you pick, and the bar's own, from top apps, batteries, temperatures and disk space to world time, currencies, crypto, Screen Time and unread notifications. Buttons for the other tools, most of which open in a panel over the bar, buttons for Windows' own, and Status, with a quick panel for Wi-Fi, Bluetooth, volume and brightness. Drag them along the bar to move them.
+- **Widget size** from 75 to 125%, and when the bar runs out of room, a button with four squares opens the widgets that did not fit. The clock always stays on the bar.
+- **Liquid Glass +**: a strong lens along the bar's edge over a live copy of the screen, on Windows 11 24H2 and later on x64.
+
+### Music
+
+- **Now Playing** controls any player with a Windows media session, with cover, progress and a live equalizer.
+- **Synced lyrics** from LRCLIB, Kugou and NetEase, word by word where the source times words, also in the closed notch.
+- **Translation and romanisation**: the source's translation, or one made on your PC with the offline models Firefox uses, into the language you pick. Japanese, Chinese and Korean in Latin letters.
+- **Discord**: your voice call with who is talking, and buttons to mute, deafen and hang up.
+
+### Time and focus
+
+- **Timer** with focus and break presets, six alarm sounds, a background sound for focus and a dozen looks, from pixel digits to a flip clock.
+- **Clocks** for up to 12 cities, with a slider that moves the time a day either way, and sunrise, sunset, golden hour and the moon.
+- **Break reminders**: every 20 minutes for the eyes and every hour for a real break, counted from the time you actually spend at the computer. They wait during presentations, full-screen apps and Do Not Disturb.
+- **Screen Time**, off until you turn it on: which apps you use and for how long, hour by hour, kept 30 days on your PC only and never from window titles, with a **Day timeline** of the day's events, focus rounds and daylight.
+- **Habits** with five weeks of dots and a streak that forgives the odd missed day.
+- **Calendar** from ICS links (Google, Outlook, iCloud) or CalDAV, with a notice before each event and a join button for online meetings.
+- **Water** against a daily goal, with reminders between the hours you set.
+
+### Writing and files
+
+- **To-dos** with projects, due times and reminders. Type "call Marco tomorrow 9am" and the task gets the time (in English and Italian).
+- **Notes** saved as you type, and a **Scratchpad** with syntax colouring for code.
+- **Clipboard** history of text, links, images and files, never written to disk. Small chips decode a JWT, a Unix time, Base64, JSON or a link full of tracking.
+- **Shelf** to park files by dropping them on the notch, and **Send to phone**: scan a QR code and the phone downloads them from your PC over your own network.
+- **Prompter**: a teleprompter that scrolls your script at the speed you set, with a mirror mode.
+
+### Everyday tools
+
+- **Overview**: time, weather, the song playing, focus, keep awake, volume, brightness, and quick switches for Wi-Fi, Bluetooth, the dark theme and the microphone, each with a switch to hide it.
+- **Calc**: a notebook calculator that reads units, dates, percentages, currencies and variables.
+- **Converter** for units, and about 160 currencies at central bank reference rates.
+- **Colour**: pick a colour anywhere on the screen, copy it as HEX, RGB, HSL or OKLCH, check its contrast and see its harmonies.
+- **Weather** now, hour by hour and for the week, from Open-Meteo.
+- **Portfolio**: your brokers in one currency, read only.
+
+### For developers
+
+- **Terminal**: PowerShell or Command Prompt inside the notch.
+- **Hardware**: CPU, GPU, RAM, network, power, temperatures, the busiest processes and FPS in games, plus the ports your PC listens on and the program behind each one.
+- **AI usage**: your limits for Claude, ChatGPT, Antigravity, Cursor and more, with a line that says where each one is heading and an optional notice when it resets.
+- **Ask**: a chat with the AI provider you choose, with your own key, or with a model on your PC through LM Studio or Ollama.
+- **Agents**: the Claude Code sessions running on your PC, what each one waits for, and the command to resume it.
+- **GitHub** and **LeetCode** activity calendars and streaks (reads github.com and leetcode.com only), and a **Launcher** for your pinned apps.
+- **crest-notify** lets scripts and builds send notices, ask a question with buttons, or put their own part in the closed row.
+
+### Capture
+
+- **Screenshots** of every screen, one screen or a region, and **recordings** with system audio and the microphone.
+- **Recorder** for sound only, from the microphone, the system audio or both.
+- **Camera** as a mirror before a call, and **Find on screen**, which reads the text on every screen and searches it.
+
+### Notices and privacy
+
+- **Windows notifications** in the notch, with a history page, and a **Copy code** button when one holds a one-time code. Windows' own banners can be turned off, so each notification shows once.
+- **Vault** for passwords and 2FA codes, behind a PIN or Windows Hello, never in the clipboard history.
+- **Presentation mode** hides the clipboard, balances, the vault and your captures while you share the screen, and **Hide Cupcake from screen sharing** keeps every Cupcake window out of Teams, Zoom, Discord and OBS.
+
+### Make it yours
+
+<p align="center"><img src="docs/media/features/settings-material.png" alt="The settings window in the Material style on Themes: the Crest and Material styles, contour lines behind the page, the fifteen themes, the font and coloured icons" width="760" /></p>
+
+- **Themes**: fifteen built in, an editor, sixteen fonts, coloured icons, a day and night switch that can follow the sun, and Liquid Glass on Windows.
+- **Wallpapers**, off until you turn it on: 24 pictures (18 from Unsplash, each credited) or your own folder, per screen, changing on their own every 15 minutes, hour or day.
+- **Window rules** for full-screen apps and games, any **monitor** or all of them, and every panel resized to taste.
+- **11 languages**: English, Simplified Chinese, Spanish, Hindi, Arabic right to left, French, Portuguese, Russian, Japanese, German and Italian.
+- **Plugins**: your own tools in HTML, CSS and JavaScript, sandboxed ([docs/plugins.md](docs/plugins.md)).
+
+What changed in each version is in the [release notes](docs/releases).
 
 ## Install
 
-1. Download `L4-Notchbar_x.y.z_x64-setup.exe` from the [latest release](https://github.com/Linux5Real/L4-Windows-NotchBar/releases/latest).
-2. Run it. No Node, Rust or admin rights needed; it installs for your user only.
-3. The notch appears at the top of your screen and starts with Windows from then on.
+- **Microsoft Store:** [Crest Island](https://apps.microsoft.com/detail/9N2KXJ2924KS), signed by Microsoft and kept up to date by the Store. The Store version does not have the taskbar and Liquid Glass + for now.
+- **Installer:** download `Cupcake_x.y.z_x64-setup.exe` (or `Cupcake_x.y.z_arm64-setup.exe` on a Windows on ARM PC) from the [latest release](https://github.com/hamsa0x7/cupcake/releases/latest) and run it. It installs for your user only. The installer is not code-signed yet, so SmartScreen may warn on first launch: click **More info → Run anyway**.
+- **Portable:** unzip `Cupcake-x.y.z-Portable-x64.zip` (or `-Portable-arm64.zip`) anywhere you can write to and run `Cupcake.exe`. Nothing is installed.
+- **Mac (preview):** download `Cupcake_x.y.z_aarch64.dmg` for Apple silicon or `Cupcake_x.y.z_x64.dmg` for Intel and drag Cupcake to Applications. The app is not notarized yet, so macOS refuses it on first launch: open **System Settings → Privacy & Security → Open Anyway**. Shelf, Hardware, Discord, Vault, Terminal, Launcher, Notices, Capture, Recorder, Camera and Plugins are Windows-only for now and don't show on a Mac, nor do the Focus, Keep awake and volume tiles in Overview, FPS, the recording dots and the monitor modes Follow the cursor and All monitors. Find on screen has no shortcut there.
+- **Linux (experimental):** there is no download yet; build it from source as [CONTRIBUTING.md](CONTRIBUTING.md#linux) explains. The port is maintained by the community and has been tried on GNOME on Wayland (through XWayland). It does not look for updates, and the Windows-only tools listed above for the Mac are missing there too.
 
-Built and tested on Windows 11; Windows 10 should work but is untested. If WebView2 is missing, the installer fetches it automatically.
+Every release has a `SHA256SUMS` file with the SHA-256 of each download, to check with `sha256sum -c SHA256SUMS --ignore-missing` or `Get-FileHash`.
 
-The installer is not code-signed yet, so Windows SmartScreen may warn on first launch. Click **More info → Run anyway**.
-
-## Using it
-
-| Action | How |
-| --- | --- |
-| Open or close | Hover, click or **Ctrl + Alt + Space** (choose the trigger in settings) |
-| Switch tools | Tool bar at the bottom of the open Notch |
-| Settings | Gear icon at the end of the tool bar, or **Settings …** in the tray menu |
-| Tray icon | Left click opens the Notch, right click shows the menu (open, settings, autostart, quit) |
-| Move the Notch | Drag it sideways, either closed or by its header. "Reset to center" is in settings |
-| Focus mode | Click the Notch three times quickly. It turns half transparent and clicks pass through. Three more clicks bring it back |
-| Add files | Drag them onto the Notch, or paste with Ctrl + V |
-
-## Settings
-
-Settings are grouped into General, Display, Tools, Timer, AI and Connections. There you can reorder (drag) or hide tools, pick the monitor, hide the Notch automatically during fullscreen apps, enable autostart and switch between German and English.
-
-### Setting up the integrations
-
-Every integration is optional. Tools you don't connect simply stay out of your way.
-
-**Ask (AI chat).** Under **AI**, choose a provider (Claude, ChatGPT, OpenRouter or a custom endpoint) and paste your API key. For a custom endpoint, enter the base URL (usually ending in `/v1`) and a model ID. The reasoning effort is set there too.
-
-**AI usage.** Nothing to enter. If you are signed in to Claude Code, the Codex CLI, the Gemini CLI or Cursor on this PC, the Notch reads their existing local login and shows your limits.
-
-**Portfolio.** In Trading 212 go to Settings, API (Beta) and create a key with permission for account data and portfolio. Nothing more is required. Paste key and secret under **Connections** and choose live or demo account.
-
-**Discord.** Discord only hands out voice permissions to your own application:
-
-1. Create an application at [discord.com/developers](https://discord.com/developers).
-2. Under OAuth2, copy the **Client ID** and **Client Secret** into **Connections**.
-3. Under OAuth2, Redirects, add `http://localhost` and save. Without it Discord keeps asking for permission again.
-4. Join a call. Discord asks you once to confirm.
-
-**Weather.** Works out of the box with your approximate location (city level, from your IP). Pick a city by hand in the weather tool if you prefer; then the IP lookup stops.
+Windows 11 or Windows 10, 64-bit (x64 or ARM64), or macOS 12 or later on Apple silicon or Intel (preview).
 
 ## Your data stays on your PC
 
-L4-Notchbar has no account, no server of its own, no analytics and no tracking. Everything it stores (settings, to-dos, notes, timer presets) lives on your machine. The clipboard history is kept in memory only and never written to disk.
+No account, no analytics, no tracking. Settings and data stay on your machine, keys live in the Windows Credential Manager (the Keychain on a Mac), and Cupcake goes online by itself only for the weather in Overview, and the AI usage rings of the services you are signed in to; everything else waits until you set it up. What goes over the network, and when: [PRIVACY.md](PRIVACY.md).
 
-- **Keys and secrets** are stored in the Windows Credential Manager, never in a plain file, and they are never sent back to the interface.
-- **The vault** lives in one file encrypted with Windows DPAPI, readable only under your Windows account. The PIN is checked in the app's backend, not in the interface, and 2FA keys never leave the backend. With Windows Hello turned on, secrets are additionally sealed with AES-256-GCM under a TPM-backed Windows Hello key.
-- **Integrations talk directly to their own service** and nowhere else: Ask to the AI provider you chose, Portfolio to Trading 212, Discord to the Discord app on your PC (and discord.com for the sign-in), AI usage to the provider you are signed in to, Weather to Open-Meteo (plus an IP-based city lookup unless you picked a city). If you don't set an integration up, it makes no requests.
-- **Updates.** Once a day the app makes a single anonymous request to this repository's public release page to check for a new version. No personal data is sent. If an update exists, a dot appears on the gear icon and **Settings → General → Updates** shows it. Nothing is downloaded until you click **Update now**; the app then installs the update and restarts. Every update is cryptographically signed and verified before it is installed. You can turn the daily check off in the same place.
+## Support the project
 
-## Development
+Cupcake is free, with no ads and no paid tier. If it is useful to you, [sponsor it on GitHub Sponsors](https://github.com/hamsa0x7), star the repository or [suggest an idea](https://github.com/hamsa0x7/cupcake/issues/new/choose).
 
-Built with **Tauri 2, React 19, TypeScript, Motion and Tailwind 4**. The app uses WebView2 instead of bundling Chromium, which keeps the release build at a few megabytes. Animations stay smooth because the window itself never resizes. Only the content inside it moves.
+Building from source and contributing: [CONTRIBUTING.md](CONTRIBUTING.md).
 
-You need Node 22 or newer and Rust (stable). On Windows, the Visual Studio Build Tools with the C++ workload and a Windows 11 SDK are required for linking.
+## Credits and licences
 
-```bash
-npm install
-npm run dev        # browser with a fake desktop, ?slow=4 slows animations for tuning
-npm run tauri dev  # the real app, run it in PowerShell
-npm run typecheck  # before every commit
-npm run i18n       # finds missing English strings (add --fix for TODO entries)
-```
+Cupcake is a fork of Crest (by Andrea Loroni), which itself modified [L4-Notchbar](https://github.com/Linux5Real/L4-Windows-NotchBar) by Linux5Real. The commit history lists every change since then.
 
-In the browser, `?showcase` switches to English with curated demo data (music, Discord call, portfolio, chat). It is what the film above was captured from.
-
-To build a standalone executable:
-
-```bash
-npx tauri build --no-bundle   # result: src-tauri/target/release/notch.exe
-```
-
-### Releasing
-
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). Bump the version, commit and push:
-
-```bash
-npm run bump 1.1.0
-git commit -am "release 1.1.0"
-git push
-```
-
-The workflow builds the signed installer and publishes release `v1.1.0` with the installer, its signature and `latest.json`, which installed apps use to offer the update. Pushes without a version bump don't create a release. The signing key lives in the repository secret `TAURI_SIGNING_PRIVATE_KEY`.
-
-Run Tauri commands from PowerShell. In Git Bash, `/usr/bin/link` shadows the MSVC linker and the build fails.
-
-### Project layout
-
-```
-src/            React frontend: notch shape, tools, design tokens, i18n
-src-tauri/      Rust backend: window, hit testing, tray and the Windows APIs
-scripts/        Helper scripts such as the i18n check
-```
+- The Antigravity quota reader comes from an upstream pull request by [Fraustiz](https://github.com/Linux5Real/L4-Windows-NotchBar/pull/11).
+- The LRCLIB lookup (exact match, search fallback by length, cleanup of video titles) follows an upstream pull request by mhmmdazizy ([L4-Notchbar PR #13](https://github.com/Linux5Real/L4-Windows-NotchBar/pull/13)).
+- The layout of the collapsed row, the carousel timing, the capsule placement rules, the per-app audio capture, the way live notices learn of new Windows notifications from the event log, the screen-edge frame, the side column, the portable packaging, the window and app rules, the shortcut text and the panel sizes and scale are translated from [BrimDeck](https://github.com/MoFeng2223/BrimDeck) (Apache-2.0, license text in [licenses/BrimDeck-LICENSE](licenses/BrimDeck-LICENSE)).
+- The panel themes, their readability correction and the day and night switch are translated from BrimDeck too ([docs/themes.md](docs/themes.md)). The One Dark Pro, GitHub, Dracula, Night Owl, Catppuccin, Nord, Rosé Pine, Gruvbox, Solarized and Everforest themes use the colours of those palettes under the MIT License ([licenses/theme-palettes-MIT.txt](licenses/theme-palettes-MIT.txt)).
+- Hiding the Windows volume and brightness indicator follows [Bloom](https://github.com/SehajveerSingh2005/bloom) (GPL-3.0, license text in [licenses/Bloom-LICENSE](licenses/Bloom-LICENSE)).
+- The glass's refraction and rim light are adapted from WinIsland (GPL-3.0, license text in [licenses/WinIsland-LICENSE](licenses/WinIsland-LICENSE)).
+- The taskbar's Liquid Glass +, also drawn on the notch's tool bar, is adapted from [LiquidGlassWindows](https://github.com/pxlkeshi/LiquidGlassWindows) by pxlkeshi: the lens, the colour split, the colour and the rim light of its glass (MIT, [licenses/LiquidGlassWindows-MIT.txt](licenses/LiquidGlassWindows-MIT.txt)).
+- The taskbar's rules for which windows get a button, minimizing, the window in front, and flashing and ghost windows are adapted from [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache-2.0, license text in [licenses/ManagedShell-LICENSE](licenses/ManagedShell-LICENSE)). So is the tray: the window that receives what apps send to Windows' tray ahead of Explorer and passes every message on, the format of those messages, the icon list and the messages a click sends, and the appbar calls' shared memory. So are the badges: the `TaskbandHWND` property, the taskbar list's messages, the progress and overlay payloads and the `TaskbarButtonCreated` broadcast.
+- The notch proportions were derived from [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT).
+- The terminal uses [xterm.js](https://github.com/xtermjs/xterm.js) (MIT, [licenses/xterm-MIT.txt](licenses/xterm-MIT.txt)).
+- Pinyin for Chinese lyrics comes from [rust-pinyin](https://github.com/mozillazg/rust-pinyin) (MIT, [licenses/pinyin-MIT.txt](licenses/pinyin-MIT.txt)). Kanji readings use [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) by the Electronic Dictionary Research and Development Group (CC BY-SA 4.0) in the [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) format, downloaded on demand and not shipped with Cupcake.
+- The text is set in [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1, [licenses/Inter-OFL.txt](licenses/Inter-OFL.txt)), bundled through Fontsource.
+- The icons are [Phosphor](https://github.com/phosphor-icons/react) (MIT, [licenses/Phosphor-MIT.txt](licenses/Phosphor-MIT.txt)).
+- The Material style follows [Stellaria](https://github.com/SMIDR76/stellaria-windows) (GPL-3.0, license text in [licenses/Stellaria-LICENSE](licenses/Stellaria-LICENSE)), itself a port of [Caelestia](https://github.com/caelestia-dots/shell) by the caelestia-dots contributors (GPL-3.0); the contour background and the navigation mark of the settings window and the load shapes of the Hardware tool are adapted from Stellaria's code. The contour shader's hash starts with David Hoskins's integer hash, whose own page could not be read; its license is taken from the MIT notice of his [Hash without Sine](https://www.shadertoy.com/view/4djSRW) (license text in [licenses/HashWithoutSine-MIT.txt](licenses/HashWithoutSine-MIT.txt)).
+- Its colours are computed with [material-color-utilities](https://github.com/material-foundation/material-color-utilities) by Google (Apache-2.0, [licenses/material-color-utilities-Apache-2.0.txt](licenses/material-color-utilities-Apache-2.0.txt)).
+- Its text is set in [Google Sans Flex](https://github.com/googlefonts/googlesans-flex) (SIL Open Font License 1.1, [licenses/GoogleSansFlex-OFL.txt](licenses/GoogleSansFlex-OFL.txt)), an instance of the Fontsource files, rounded at 25, latin and latin-ext only.
+- Its icons are [Material Symbols Rounded](https://github.com/google/material-design-icons) by Google (Apache-2.0, [licenses/MaterialSymbols-Apache-2.0.txt](licenses/MaterialSymbols-Apache-2.0.txt)). Crest ships outlines drawn from the font for the icons it uses.
+- The calendar maps Windows time zone names to IANA names with the table from [jiff](https://github.com/BurntSushi/jiff) (MIT, [licenses/jiff-LICENSE](licenses/jiff-LICENSE)), which also supplies the time zone database.
+- The QR code that sends Shelf files to a phone comes from [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki (MIT, [licenses/qrcodegen-MIT.txt](licenses/qrcodegen-MIT.txt)).
+- The wallpapers are not part of Crest's code and not under its GPL-3.0: 18 photos from [Unsplash](https://unsplash.com) under the Unsplash License, each credited to its photographer, and 6 of unknown source, left out of the Microsoft Store version ([src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)). The full-size pictures are downloaded on first use, not shipped with Crest.
+- The Files tool's program, `pomelo-engine.exe`, is made from Pomelo by Andrea Loroni: it is closed source, not part of Crest's code and not under its GPL-3.0, and it is downloaded on request, not shipped with Crest. This repository holds only the bridge that starts it ([docs/features.md](docs/features.md#files)).
+- Weather data is by [Open-Meteo.com](https://open-meteo.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the installers, the Store package and the portable zip carry the licence texts in `LICENSE` and `licenses/`.
+- The design follows Apple's Dynamic Island and the macOS app OmniNotch. Cupcake is not affiliated with Apple or OmniNotch.
+- Cupcake is an independent project by hamsa0x7. It is not made, sponsored or endorsed by Microsoft or Google.
 
 ## License
 
-[GPL-3.0](LICENSE). You may use, study, change and share this project, also commercially, but any version you distribute must stay open source under the same license and keep the copyright notice.
+[GPL-3.0](LICENSE). You may use, study, change and share this project, also commercially, but any version you distribute must stay open source under the same license and keep the copyright notices. The wallpaper pictures are not covered by it: each keeps its own terms ([src/assets/wallpapers/CREDITS.md](src/assets/wallpapers/CREDITS.md)).
 
-The notch proportions were derived from [NotchDrop](https://github.com/Lakr233/NotchDrop) (MIT). The design follows Apple's Dynamic Island and the macOS app OmniNotch; this project is not affiliated with Apple or OmniNotch.
+Cupcake is open-source software under GPL-3.0. The source code of every release is in this repository: each release has a version tag that points to the exact code it was built from.
+
+## Star history
+
+<a href="https://www.star-history.com/#hamsa0x7/cupcake&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hamsa0x7/cupcake&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hamsa0x7/cupcake&type=Date" />
+    <img alt="Star history of Cupcake" src="https://api.star-history.com/svg?repos=hamsa0x7/cupcake&type=Date" />
+  </picture>
+</a>

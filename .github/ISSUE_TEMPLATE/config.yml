@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/hamsa0x7/cupcake/discussions
+    about: Questions, ideas and plugins go to Discussions; issues are for bugs and concrete requests.
+  - name: Support Cupcake on GitHub Sponsors
+    url: https://github.com/sponsors/hamsa0x7
+    about: Cupcake is free. Voluntary donations help keep it going.

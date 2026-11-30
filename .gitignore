@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-store
 src-tauri/target
 src-tauri/gen
 *.local
@@ -7,3 +8,25 @@ src-tauri/gen
 
 # Launch-video workspace (frames, renders, intermediates)
 brag-output/
+
+# Agent working files, kept local
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+PLAN*.md
+PLAN-REVIEW-LOG.md
+.claude/
+.codex/
+.superpowers/
+.design/
+src-tauri/target-shared
+.agent-notes/
+src-tauri/target-dbg
+src-tauri/target-store
+/target-shared
+dist-site
+
+# Design skill working files, kept local
+.taste-skill/
+
+graphify-out/
