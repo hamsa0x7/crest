@@ -1343,6 +1343,77 @@ function Display() {
           <span className="tabular w-14 shrink-0 text-end text-caption text-label-2">{d.panelHeight ?? 350} px</span>
         </div>
       </Row>
+      <Row icon="water_drop" label={t("Ferrofluid-Dehnung")} hint={t("Organisches Dehnen der Notch-Unterseite zum Mauszeiger")}>
+        <Switch label={t("Ferrofluid-Dehnung")} checked={d.ferrofluidStretch} onChange={(ferrofluidStretch) => updateSettings((cur) => ({ display: { ...cur.display, ferrofluidStretch } }))} />
+      </Row>
+      <Row icon="graphic_eq" label={t("Ferrofluid-Spitzen")} hint={t("Magnetische Audiowellen entlang der geschlossenen Notch bei Musik")}>
+        <Switch label={t("Ferrofluid-Spitzen")} checked={d.ferrofluidSpikes} onChange={(ferrofluidSpikes) => updateSettings((cur) => ({ display: { ...cur.display, ferrofluidSpikes } }))} />
+      </Row>
+      <Row icon="water_drop" label={t("Erfolgstropfen")} hint={t("Flüssige Tropfen-Animation bei abgeschlossenen Aktionen")}>
+        <Switch label={t("Erfolgstropfen")} checked={d.dropletBead} onChange={(dropletBead) => updateSettings((cur) => ({ display: { ...cur.display, dropletBead } }))} />
+      </Row>
+      <Row icon="water_drop" label={t("Ruhedurchhang")} hint={t("Leichtes Absinken der geschlossenen Notch bei längerer Inaktivität")}>
+        <Switch label={t("Ruhedurchhang")} checked={d.idleSag} onChange={(idleSag) => updateSettings((cur) => ({ display: { ...cur.display, idleSag } }))} />
+      </Row>
+      <Row icon="water_drop" label={t("Wetter-Tropfen")} hint={t("Regen- und Schneepartikel am unteren Rand der Notch bei Niederschlag")}>
+        <Switch label={t("Wetter-Tropfen")} checked={d.weatherDrips} onChange={(weatherDrips) => updateSettings((cur) => ({ display: { ...cur.display, weatherDrips } }))} />
+      </Row>
+      <Row icon="visibility" label={t("Hover-Vorschau")} hint={t("Kompakte Schnellsteuerung beim Überfahren aktiver Musik oder Timer")}>
+        <Switch label={t("Hover-Vorschau")} checked={d.hoverPeek} onChange={(hoverPeek) => updateSettings((cur) => ({ display: { ...cur.display, hoverPeek } }))} />
+      </Row>
+      <Row icon="auto_awesome" label={t("Satelliten-Blase")} hint={t("Zweite kleine Aktivitätsblase neben der Notch bei parallelen Aktivitäten")}>
+        <Switch label={t("Satelliten-Blase")} checked={d.satelliteBubble} onChange={(satelliteBubble) => updateSettings((cur) => ({ display: { ...cur.display, satelliteBubble } }))} />
+      </Row>
+      <Row icon="auto_awesome" label={t("Start-Animation")} hint={t("Aufsteigende Blasen-Animation beim ersten Start")}>
+        <Switch label={t("Start-Animation")} checked={d.birthAnimation} onChange={(birthAnimation) => updateSettings((cur) => ({ display: { ...cur.display, birthAnimation } }))} />
+      </Row>
+      <Row icon="bolt" label={t("Lade-Animation")} hint={t("Schwarzes-Loch-Effekt beim Anschließen oder Trennen des Ladegeräts")}>
+        <Segmented
+          id="charger-animation"
+          label={t("Lade-Animation")}
+          size="sm"
+          value={d.chargerAnimation}
+          onChange={(v) => updateSettings((cur) => ({ display: { ...cur.display, chargerAnimation: v as "cinematic" | "subtle" | "off" } }))}
+          options={[
+            { value: "cinematic", label: t("Kino") },
+            { value: "subtle", label: t("Dezent") },
+            { value: "off", label: t("Aus") },
+          ]}
+        />
+      </Row>
+      <Row icon="tune" label={t("Milchglas-Notch")} hint={t("Transparenter Glaseffekt für die geschlossene Notch")}>
+        <Switch label={t("Milchglas-Notch")} checked={d.frostedGlass} onChange={(frostedGlass) => updateSettings((cur) => ({ display: { ...cur.display, frostedGlass } }))} />
+      </Row>
+      {d.frostedGlass && (
+        <Row icon="tune" label={t("Glas-Deckkraft")}>
+          <div className="flex w-52 items-center gap-2">
+            <Slider
+              label={t("Glas-Deckkraft")}
+              value={d.glassOpacity}
+              min={20}
+              max={95}
+              step={5}
+              onChange={(glassOpacity) => updateSettings((cur) => ({ display: { ...cur.display, glassOpacity } }))}
+            />
+            <span className="tabular w-12 shrink-0 text-end text-caption text-label-2">{d.glassOpacity} %</span>
+          </div>
+        </Row>
+      )}
+      <Row icon="tune" label={t("Oberflächenglanz")} hint={t("Subtiler Lichtschimmer auf der Notch-Oberfläche")}>
+        <Switch label={t("Oberflächenglanz")} checked={d.surfaceSheen} onChange={(surfaceSheen) => updateSettings((cur) => ({ display: { ...cur.display, surfaceSheen } }))} />
+      </Row>
+      <Row icon="tune" label={t("Lichtkante")} hint={t("Feine Lichtbrechung entlang der oberen Kante")}>
+        <Switch label={t("Lichtkante")} checked={d.refractiveHighlight} onChange={(refractiveHighlight) => updateSettings((cur) => ({ display: { ...cur.display, refractiveHighlight } }))} />
+      </Row>
+      <Row icon="tune" label={t("Dock-Vergrößerung")} hint={t("Vergrößert aktive Punkte in der Werkzeugleiste beim Überfahren")}>
+        <Switch label={t("Dock-Vergrößerung")} checked={d.dockMagnifyDots} onChange={(dockMagnifyDots) => updateSettings((cur) => ({ display: { ...cur.display, dockMagnifyDots } }))} />
+      </Row>
+      <Row icon="tune" label={t("Mausrad-Wechsel")} hint={t("Wechselt mit dem Mausrad auf der geschlossenen Notch zwischen Aktivitäten")}>
+        <Switch label={t("Mausrad-Wechsel")} checked={d.wheelActivityCycling} onChange={(wheelActivityCycling) => updateSettings((cur) => ({ display: { ...cur.display, wheelActivityCycling } }))} />
+      </Row>
+      <Row icon="tune" label={t("Gedrückt halten zum Anheften")} hint={t("Hält die geöffnete Notch angeheftet, wenn sie etwas länger gedrückt wird")}>
+        <Switch label={t("Gedrückt halten zum Anheften")} checked={d.pressToPin} onChange={(pressToPin) => updateSettings((cur) => ({ display: { ...cur.display, pressToPin } }))} />
+      </Row>
       <ClosedParts />
       <PetSettingsRows />
       {/* Inside the closed row (src/notch/eyes): the line and the side column have no room for them. */}
