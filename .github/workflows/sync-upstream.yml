@@ -82,20 +82,22 @@ jobs:
             EXISTING_PR=$(gh pr list --head "$SYNC_BRANCH" --json number -q '.[0].number')
             if [ -z "$EXISTING_PR" ]; then
               COMMITS_LOG=$(git log --oneline main..$SYNC_BRANCH | head -n 30)
+              echo "### Automated Upstream Sync" > pr_body.md
+              echo "" >> pr_body.md
+              echo "Found new commits from upstream \`andrealo20/crest:main\`." >> pr_body.md
+              echo "" >> pr_body.md
+              echo "#### Upstream Commits Included:" >> pr_body.md
+              echo "\`\`\`" >> pr_body.md
+              echo "$COMMITS_LOG" >> pr_body.md
+              echo "\`\`\`" >> pr_body.md
+              echo "" >> pr_body.md
+              echo "Clean three-way merge. CodeRabbit PR automation will review and auto-merge once CI checks succeed." >> pr_body.md
+
               gh pr create \
                 --base main \
                 --head "$SYNC_BRANCH" \
                 --title "chore(sync): sync latest upstream commits ($(date +'%Y-%m-%d'))" \
-                --body "### Automated Upstream Sync
-
-Found new commits from upstream \`andrealo20/crest:main\`.
-
-#### Upstream Commits Included:
-\`\`\`
-$COMMITS_LOG
-\`\`\`
-
-Clean three-way merge. CodeRabbit PR automation will review and auto-merge once CI checks succeed." \
+                --body-file pr_body.md \
                 --label "upstream-sync,automerge"
             else
               echo "PR #$EXISTING_PR already exists for $SYNC_BRANCH."
