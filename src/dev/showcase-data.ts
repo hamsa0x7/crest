@@ -7,7 +7,23 @@ import { isNative } from "../platform/native";
  */
 export const showcase = !isNative && new URLSearchParams(location.search).has("showcase");
 
-function cover(a: string, b: string, c: string): string {
+/** Browser only: the try-it demo on the project page (src/dev/demo.ts), from `npm run site:build` or `?demo` in dev. Both are build constants, so the app's build drops the demo. */
+export const demo = (import.meta.env.MODE === "demo" || (import.meta.env.DEV && new URLSearchParams(location.search).has("demo"))) && !isNative;
+
+/** Showcase or demo: the believable sample data instead of the plain mocks. */
+export const sample = showcase || demo;
+
+/** `?bare` in the demo: no fake desktop, so the host page draws the stage behind the notch. */
+export const bare = demo && new URLSearchParams(location.search).has("bare");
+
+/** `?framed` in the demo: the whole desktop with Crest's bar, inside the home page's screen, which brings its own words and way back. */
+export const framed = demo && new URLSearchParams(location.search).has("framed");
+
+/** `&wall=/img/x.webp`: the desktop's picture, framed or full screen, a path on the page's own address only. */
+const wallParam = new URLSearchParams(location.search).get("wall");
+export const wall = demo && !bare && wallParam && /^\/[^/\\]/.test(wallParam) ? wallParam : null;
+
+export function cover(a: string, b: string, c: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
     <defs>
       <radialGradient id="g" cx="28%" cy="22%" r="95%">
@@ -26,6 +42,26 @@ export const showcaseTracks = [
   { title: "Midnight City", artist: "M83", artwork: cover("#ff8ad8", "#7b3fe4", "#140833"), accent: "#d58bff", duration: 243 },
   { title: "Tadow", artist: "Masego, FKJ", artwork: cover("#ffd27a", "#e8642c", "#3a1206"), accent: "#ff9f5a", duration: 301 },
 ];
+
+/**
+ * The demo's tracks. The first is made up and has lyrics timed word by word, so Lyrics shows something from the start. The second
+ * is a real song, shown with its label's permission: the cover is served by the website (site/public/covers, one folder up from
+ * /demo/), and its lyrics come only from a file the owner adds (src/dev/demo-data.ts). The others are made up, so their lyrics are
+ * our own.
+ */
+export const demoTracks = [
+  { title: "Neon Harbour", artist: "Lumen Drift", artwork: cover("#ff8ad8", "#7b3fe4", "#140833"), accent: "#d58bff", duration: 214 },
+  { title: "Let It Happen", artist: "Tame Impala", artwork: "../covers/let-it-happen.webp", accent: "#c58bff", duration: 467 },
+  { title: "Slow Orange", artist: "Marlo Vey", artwork: cover("#ffd27a", "#e8642c", "#3a1206"), accent: "#ff9f5a", duration: 187 },
+  { title: "Papel y Luz", artist: "Kita Moru", artwork: cover("#7affd8", "#1f8fa8", "#04202a"), accent: "#5ce1e6", duration: 232 },
+];
+
+/** A round initial on a colour, for avatars the demo must not fetch from anywhere. */
+export function sampleAvatar(name: string, n = 0): string {
+  const hue = [235, 150, 20, 330, 190, 280][n % 6];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl(${hue} 55% 48%)"/><text x="32" y="43" font-size="30" font-family="sans-serif" fill="#fff" text-anchor="middle">${name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 1).toUpperCase() || "?"}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 /** Where the first track starts (seconds). */
 export const showcaseStartPosition = 72;
@@ -75,7 +111,7 @@ export const showcaseCall = {
 
 // ---------- Clipboard ----------
 
-function screenshot(w: number, h: number): string {
+export function screenshot(w: number, h: number): string {
   // A desktop screenshot in miniature: wallpaper, a window and a notch.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">
     <defs><radialGradient id="g" cx="62%" cy="115%" r="95%"><stop offset="0" stop-color="#3c7bff"/><stop offset="0.35" stop-color="#1d3fa6"/><stop offset="0.7" stop-color="#0b1a4a"/><stop offset="1" stop-color="#050a1c"/></radialGradient></defs>
@@ -90,7 +126,7 @@ function screenshot(w: number, h: number): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-function photo(w: number, h: number): string {
+export function photo(w: number, h: number): string {
   // A dusk landscape: warm sky, sun, layered hills.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">
     <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2a6e"/><stop offset="0.45" stop-color="#c2417a"/><stop offset="0.75" stop-color="#ff9a5a"/><stop offset="1" stop-color="#ffd27a"/></linearGradient></defs>
@@ -105,7 +141,9 @@ function photo(w: number, h: number): string {
 /** Ages in ms (relative to page load). */
 export const showcaseClips = [
   { id: 1, kind: "image" as const, text: "4032 × 3024", thumbnail: photo(4032, 3024), folders: 0, age: 8_000 },
-  { id: 2, kind: "link" as const, text: "https://github.com/Linux5Real/L4-Windows-NotchBar", thumbnail: null, folders: 0, age: 130_000 },
+  { id: 2, kind: "link" as const, text: "https://github.com/hamsa0x7/cupcake", thumbnail: null, folders: 0, age: 130_000 },
+  // A token the decode chip opens: header, payload and an expiry far ahead.
+  { id: 8, kind: "text" as const, text: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQyIiwibmFtZSI6IkFsZXggUml2ZXJhIiwicm9sZSI6ImFkbWluIiwiZXhwIjoyMDAwMDAwMDAwfQ.c2lnbmF0dXJl", thumbnail: null, folders: 0, age: 240_000 },
   { id: 3, kind: "text" as const, text: "export const open = spring(0.42, 0.24);", thumbnail: null, folders: 0, age: 380_000 },
   { id: 4, kind: "text" as const, text: "Rijksmuseum, Museumstraat 1, 1071 XX Amsterdam", thumbnail: null, folders: 0, age: 1_100_000 },
   { id: 5, kind: "files" as const, text: "Q3-Report.pdf\nBudget-2027.xlsx", thumbnail: null, folders: 0, age: 2_500_000 },
@@ -113,7 +151,7 @@ export const showcaseClips = [
   { id: 7, kind: "image" as const, text: "2560 × 1440", thumbnail: screenshot(2560, 1440), folders: 0, age: 6_800_000 },
 ];
 
-// ---------- Converter ----------
+// ---------- Dropped files ----------
 
 export const showcaseFileSizes: Record<string, number> = {
   "Screenshot 2026-10-05 093812.png": 2_518_000,

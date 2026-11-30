@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  ArrowSquareOut,
   ArrowsOutSimple,
   Check,
+  ClipboardText,
+  Code,
   Copy,
   File,
   FileArchive,
@@ -16,19 +19,27 @@ import {
   Folder,
   ImageSquare,
   LinkSimple,
+  QrCode,
   TextAa,
   Trash,
   X,
   type Icon,
-} from "@phosphor-icons/react";
+} from "../../ui/iconset";
 import { content, fade, springs } from "../../design/motion";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { MAX_SIZE, requestSize } from "../../notch/size";
 import { findTab } from "../../notch/tabs";
 import { clipboard, useClipboard, type ClipItem, type ClipPreview } from "../../platform/clipboard";
+import { noWinApis } from "../../platform/native";
 import { Redacted, Segmented } from "../../ui/controls";
+import { settings } from "../../settings/store";
 import { usePresenting } from "../privacy/store";
+import { wheelSideways } from "../window/panel";
 import { t } from "../../i18n";
+import { clickAction } from "./click";
+import { isCode } from "./code";
+import { ClipChip, ClipDecodePane } from "./ClipChip";
+import { qrAction } from "./qr";
 
 const kindIcon: Record<ClipItem["kind"], Icon> = {
   text: TextAa,
@@ -37,10 +48,11 @@ const kindIcon: Record<ClipItem["kind"], Icon> = {
   files: Files,
 };
 
-type Filter = "all" | "text" | "link" | "image" | "files";
+type Filter = "all" | "text" | "code" | "link" | "image" | "files";
 const filters: { value: Filter; label: string }[] = [
   { value: "all", label: "Alle" },
   { value: "text", label: "Text" },
+  { value: "code", label: "Code" },
   { value: "link", label: "Links" },
   { value: "image", label: "Bilder" },
   { value: "files", label: "Dateien" },
@@ -56,40 +68,51 @@ type LoadedPreview = ClipPreview & { w: number; h: number };
 
 /**
  * History as a horizontal card row, newest on the left. The wheel scrolls sideways,
- * edges fade out. Click copies back, × removes.
+ * edges fade out. Click copies back (with Paste directly on, also pastes), × removes.
  * Images: click opens a large preview; the notch grows down smoothly for it.
  */
 export function ClipboardView() {
   const all = useClipboard();
+  const pasteOn = settings.use().clipPaste === true;
   const now = useNow(30_000);
   const scroller = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [previewId, setPreviewId] = useState<number | null>(null);
-  const items = filter === "all" ? all : all.filter((i) => i.kind === filter || (filter === "image" && !!i.thumbnail));
+  const code = useCodeIds(all);
+  // Text and Code split the text entries between them.
+  const items =
+    filter === "all"
+      ? all
+      : all.filter((i) =>
+          filter === "code" ? code.has(i.id) : filter === "text" ? i.kind === "text" && !code.has(i.id) : i.kind === filter || (filter === "image" && !!i.thumbnail),
+        );
   const hidden = usePresenting();
-  const preview = usePreview(hidden ? null : previewId);
+  // previewId also holds the entry whose decoded view is open (ClipChip); only images have a large preview.
+  // An entry whose preview cannot be built is copied (or pasted) directly, as a click on a card without a preview is.
+  const preview = usePreview(hidden || !all.find((i) => i.id === previewId)?.thumbnail ? null : previewId, (id) => {
+    setPreviewId(null);
+    void pick(id, pasteOn);
+  });
 
   // Drop the preview when its entry disappears or the presentation mode starts.
   useEffect(() => {
     if (previewId !== null && (hidden || !all.some((i) => i.id === previewId))) setPreviewId(null);
   }, [all, previewId, hidden]);
 
-  // Vertical wheel → horizontal scroll.
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [all.length === 0]);
+  // Vertical wheel → horizontal scroll; the strip comes and goes with an empty history.
+  useEffect(() => wheelSideways(scroller.current), [all.length === 0]);
 
-  const copy = async (id: number) => {
-    await clipboard.copy(id);
+  const pick = async (id: number, paste: boolean) => {
+    let pasted = false;
+    try {
+      if (paste) pasted = await clipboard.paste(id);
+      else await clipboard.copy(id);
+    } catch {
+      return;
+    }
+    // The app it went to has the keyboard back, so the notch is closing; "Copied" shows when it was only copied.
+    if (pasted) return;
     setCopied(id);
     scroller.current?.scrollTo({ left: 0, behavior: "smooth" });
     window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1200);
@@ -107,7 +130,7 @@ export function ClipboardView() {
   return (
     <div className="flex h-full flex-col">
       <HeaderActions>
-        <Segmented id="clip-filter" size="sm" value={filter} onChange={setFilter} options={filters.map((f) => ({ ...f, label: t(f.label) }))} />
+        <Segmented label={t("Zwischenablage")} id="clip-filter" size="sm" value={filter} onChange={setFilter} options={filters.map((f) => ({ ...f, label: t(f.label) }))} />
         <HeaderButton
           label={t("Alle löschen")}
           onClick={() => {
@@ -138,16 +161,24 @@ export function ClipboardView() {
             >
               <Card
                 item={item}
+                code={code.has(item.id)}
                 now={now}
                 hidden={hidden}
                 copied={copied === item.id}
                 selected={previewId === item.id}
-                onClick={() => (item.thumbnail && !hidden ? setPreviewId((p) => (p === item.id ? null : item.id)) : void copy(item.id))}
+                onClick={() => {
+                  const action = clickAction(item, { paste: pasteOn, hidden });
+                  if (action === "preview") setPreviewId((p) => (p === item.id ? null : item.id));
+                  else void pick(item.id, action === "paste");
+                }}
               />
-              <div className="absolute top-2 right-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-                {item.thumbnail && !hidden && <CardButton label={t("Kopieren")} icon={Copy} onClick={() => void copy(item.id)} />}
+              <div className="absolute top-2 end-2 flex gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                {item.thumbnail && !hidden && (
+                  <CardButton label={pasteOn ? t("Einfügen") : t("Kopieren")} icon={pasteOn ? ClipboardText : Copy} onClick={() => void pick(item.id, pasteOn)} />
+                )}
                 <CardButton label={t("Entfernen")} icon={X} onClick={() => clipboard.remove(item.id)} />
               </div>
+              <ClipChip item={item} open={previewId === item.id} onToggle={() => setPreviewId((p) => (p === item.id ? null : item.id))} />
             </motion.div>
           ))}
         </AnimatePresence>
@@ -155,9 +186,10 @@ export function ClipboardView() {
 
       <AnimatePresence>
         {previewId !== null && preview && (
-          <PreviewPane key="preview" preview={preview} onCopy={() => void copy(previewId)} onClose={() => setPreviewId(null)} />
+          <PreviewPane key="preview" id={previewId} preview={preview} paste={pasteOn} onPick={() => void pick(previewId, pasteOn)} onClose={() => setPreviewId(null)} />
         )}
       </AnimatePresence>
+      <ClipDecodePane id={previewId} onClose={() => setPreviewId(null)} />
     </div>
   );
 }
@@ -179,7 +211,7 @@ function CardButton({ label, icon: I, onClick }: { label: string; icon: Icon; on
  * Loads the large preview and tells the notch the right height:
  * the image as large as its aspect ratio allows, at most PREVIEW_MAX_H tall.
  */
-function usePreview(id: number | null): LoadedPreview | null {
+function usePreview(id: number | null, onFail: (id: number) => void): LoadedPreview | null {
   const [data, setData] = useState<LoadedPreview | null>(null);
   useEffect(() => {
     if (id === null) {
@@ -189,7 +221,13 @@ function usePreview(id: number | null): LoadedPreview | null {
     }
     let alive = true;
     void clipboard.preview(id).then((p) => {
-      if (!alive || !p) return;
+      if (!alive) return;
+      if (!p) {
+        setData(null);
+        requestSize("clipboard", null);
+        onFail(id);
+        return;
+      }
       const base = findTab("clipboard")!.size;
       // As tall as possible without growing past the window.
       const h = Math.min(PREVIEW_MAX_H, MAX_SIZE.h - base.h - PREVIEW_CHROME, ((base.w - 32) * p.height) / p.width);
@@ -204,13 +242,53 @@ function usePreview(id: number | null): LoadedPreview | null {
   return data;
 }
 
-function PreviewPane({ preview, onCopy, onClose }: { preview: LoadedPreview; onCopy: () => void; onClose: () => void }) {
+/**
+ * The words in an image entry: its QR code, looked for as the preview opens, and its text read with Windows' OCR when asked,
+ * then copied, so it joins the history. `note` says for a moment what happened, in the size's place.
+ */
+function useImageWords(id: number) {
+  const [qr, setQr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    setQr(null);
+    let alive = true;
+    clipboard.read(id, "qr").then((q) => alive && setQr(q), () => {});
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  const copy = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => setNote(done), () => setNote(t("Kopieren fehlgeschlagen")));
+  const copyText = () => {
+    setBusy(true);
+    clipboard
+      .read(id, "text")
+      .then((text) => (text ? copy(text, t("Text kopiert")) : setNote(t("Kein Text im Bild erkannt"))), () => setNote(t("Text nicht lesbar")))
+      .finally(() => setBusy(false));
+  };
+  const action = qr === null ? ({ kind: "none" } as const) : qrAction(qr);
+  // A link opens only through Rust, which reads the code again (clipboard.rs clipboard_open_qr).
+  const pressQr = () => {
+    if (action.kind === "open") clipboard.openQr(id).catch(() => setNote(t("Link nicht geöffnet")));
+    else if (action.kind === "copy" && qr) void copy(qr, t("QR-Inhalt kopiert"));
+  };
+  return { action, busy, note, copyText, pressQr };
+}
+
+function PreviewPane({ id, preview, paste, onPick, onClose }: { id: number; preview: LoadedPreview; paste: boolean; onPick: () => void; onClose: () => void }) {
+  const words = useImageWords(id);
+  const { action } = words;
   return (
     <motion.div
       className="flex min-h-0 flex-1 flex-col items-center gap-1.5 px-4 pt-2.5"
-      initial={{ opacity: 0, filter: "blur(6px)", transform: "translateY(-6px)" }}
-      animate={{ opacity: 1, filter: "blur(0px)", transform: "translateY(0px)", transition: { ...content.enter, delay: 0.08 } }}
-      exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+      initial={{ opacity: 0, transform: "translateY(-6px)" }}
+      animate={{ opacity: 1, transform: "translateY(0px)", transition: { ...content.enter, delay: 0.08 } }}
+      exit={{ opacity: 0, transition: content.exit }}
     >
       {/* Image change: crossfade on top of each other, the area itself stays put. */}
       <div className="relative" style={{ width: preview.w, height: preview.h }}>
@@ -221,19 +299,34 @@ function PreviewPane({ preview, onCopy, onClose }: { preview: LoadedPreview; onC
             alt=""
             draggable={false}
             className="absolute inset-0 size-full rounded-[12px] object-contain"
-            initial={{ opacity: 0, filter: "blur(4px)" }}
-            animate={{ opacity: 1, filter: "blur(0px)", transition: content.enter }}
-            exit={{ opacity: 0, filter: "blur(4px)", transition: content.exit }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: content.enter }}
+            exit={{ opacity: 0, transition: content.exit }}
           />
         </AnimatePresence>
       </div>
       <div className="flex w-full items-center justify-between" style={{ maxWidth: Math.max(preview.w, 240) }}>
-        <span className="tabular flex items-center gap-1 text-caption text-label-3">
-          <ArrowsOutSimple size={11} weight="bold" /> {preview.width} × {preview.height}
+        <span aria-live="polite" className="tabular flex min-w-0 items-center gap-1 truncate text-caption text-label-3">
+          {words.note ?? (
+            <>
+              <ArrowsOutSimple size={11} weight="bold" /> {preview.width} × {preview.height}
+            </>
+          )}
         </span>
-        <div className="flex gap-0.5">
-          <HeaderButton label={t("Kopieren")} onClick={onCopy}>
-            <Copy size={13} weight="bold" />
+        <div className="flex shrink-0 gap-0.5">
+          {action.kind !== "none" && (
+            <HeaderButton label={action.kind === "open" ? t("{name} öffnen", { name: action.host }) : t("QR-Inhalt kopieren")} onClick={words.pressQr}>
+              {action.kind === "open" ? <ArrowSquareOut size={13} weight="bold" /> : <QrCode size={13} weight="bold" />}
+            </HeaderButton>
+          )}
+          {/* Windows' OCR: a Mac has none here. */}
+          {!noWinApis && (
+            <HeaderButton label={t("Text kopieren")} disabled={words.busy} onClick={words.copyText}>
+              <TextAa size={13} weight="bold" />
+            </HeaderButton>
+          )}
+          <HeaderButton label={paste ? t("Einfügen") : t("Kopieren")} onClick={onPick}>
+            {paste ? <ClipboardText size={13} weight="bold" /> : <Copy size={13} weight="bold" />}
           </HeaderButton>
           <HeaderButton label={t("Vorschau schließen")} onClick={onClose}>
             <X size={13} weight="bold" />
@@ -244,9 +337,9 @@ function PreviewPane({ preview, onCopy, onClose }: { preview: LoadedPreview; onC
   );
 }
 
-function Card(props: { item: ClipItem; now: number; hidden: boolean; copied: boolean; selected: boolean; onClick: () => void }) {
+function Card(props: { item: ClipItem; code: boolean; now: number; hidden: boolean; copied: boolean; selected: boolean; onClick: () => void }) {
   const { item, now, copied, hidden } = props;
-  const KindIcon = kindIcon[item.kind];
+  const KindIcon = props.code ? Code : kindIcon[item.kind];
   // Images and copied image files fill the card (not in presentation mode).
   const isImage = !!item.thumbnail && !hidden;
 
@@ -254,7 +347,7 @@ function Card(props: { item: ClipItem; now: number; hidden: boolean; copied: boo
     <button
       onClick={props.onClick}
       title={hidden ? t("Ausgeblendet") : isImage ? t("Vorschau") : item.text}
-      className={`pressable pressable-fill relative flex size-full flex-col justify-between overflow-hidden rounded-[14px] bg-fill-1 p-3 text-left ${
+      className={`pressable pressable-fill relative flex size-full flex-col justify-between overflow-hidden rounded-[14px] bg-fill-1 p-3 text-start ${
         props.selected ? "ring-2 ring-label ring-inset" : ""
       }`}
     >
@@ -273,7 +366,7 @@ function Card(props: { item: ClipItem; now: number; hidden: boolean; copied: boo
         </span>
       </div>
 
-      {hidden ? <Redacted lines={3} className="relative" /> : <Body item={item} />}
+      {hidden ? <Redacted lines={3} className="relative" /> : <Body item={item} code={props.code} />}
 
       <AnimatePresence>
         {copied && (
@@ -292,7 +385,7 @@ function Card(props: { item: ClipItem; now: number; hidden: boolean; copied: boo
   );
 }
 
-function Body({ item }: { item: ClipItem }) {
+function Body({ item, code }: { item: ClipItem; code: boolean }) {
   switch (item.kind) {
     case "image":
       return <p className="relative text-caption font-medium text-label-2 tabular">{item.text}</p>;
@@ -312,11 +405,12 @@ function Body({ item }: { item: ClipItem }) {
       return (
         <div className="relative min-w-0">
           <p className="truncate text-footnote font-semibold text-link">{host}</p>
-          {rest && <p className="line-clamp-2 text-caption text-label-3 [overflow-wrap:anywhere]">{rest}</p>}
+          {rest && <p dir="ltr" className="line-clamp-2 text-caption text-label-3 [overflow-wrap:anywhere]">{rest}</p>}
         </div>
       );
     }
     default:
+      if (code) return <p dir="ltr" className="relative line-clamp-4 font-mono text-[11px] leading-[14px] whitespace-pre text-label-2">{item.text}</p>;
       return <p className="relative line-clamp-3 text-footnote text-label-2 [overflow-wrap:anywhere]">{item.text}</p>;
   }
 }
@@ -351,6 +445,11 @@ function splitUrl(url: string): { host: string; rest: string } {
   } catch {
     return { host: url, rest: "" };
   }
+}
+
+/** Ids of the text entries that look like code; each text is checked once per history change. */
+function useCodeIds(items: ClipItem[]): Set<number> {
+  return useMemo(() => new Set(items.filter((i) => i.kind === "text" && isCode(i.text)).map((i) => i.id)), [items]);
 }
 
 function useNow(interval: number): number {

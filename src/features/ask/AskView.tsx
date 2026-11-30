@@ -1,24 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, Copy, Check, NotePencil, Stop, Translate, TextAlignLeft, X, type Icon } from "@phosphor-icons/react";
+import { ArrowUp, Copy, Check, NotePencil, Stop, Translate, TextAlignLeft, X, type Icon } from "../../ui/iconset";
 import { content, fade } from "../../design/motion";
 import { createStore } from "../../lib/store";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
-import { clipboard } from "../../platform/clipboard";
+import { useClipboard } from "../../platform/clipboard";
 import { settings } from "../../settings/store";
 import { providerInfo, streamChat, type ChatMessage } from "./providers";
-import { t, tBackend } from "../../i18n";
+import { locale, t, tBackend } from "../../i18n";
 
-/** The conversation only lives until restart (no history on disk); × clears it. */
+/** The conversation only lives until restart (no history on disk), one per window: a bar's panel has its own. × clears it. */
 const chat = createStore<ChatMessage[]>([]);
 // Older versions stored the chat; remove it once.
 localStorage.removeItem("notch:ask-chat");
 
+/** The language Windows runs in, by name ("English", "Italian"): what the translate action translates into. */
+function systemLanguage(): string {
+  try {
+    return new Intl.DisplayNames(locale(), { type: "language" }).of(new Intl.Locale(navigator.language).language) ?? "English";
+  } catch {
+    return "English";
+  }
+}
+
 const quick: { icon: Icon; label: string; prompt: (text: string) => string }[] = [
   { icon: TextAlignLeft, label: "Zusammenfassen", prompt: (text) => t("Fasse kurz zusammen: {x}", { x: text }) },
   { icon: NotePencil, label: "Umformulieren", prompt: (text) => t("Formuliere klarer um: {x}", { x: text }) },
-  { icon: Translate, label: "Ins Englische", prompt: (text) => t("Übersetze ins Englische: {x}", { x: text }) },
+  { icon: Translate, label: "Auf {lang}", prompt: (text) => t("Übersetze auf {lang}: {x}", { lang: systemLanguage(), x: text }) },
 ];
 
 /*
@@ -42,6 +51,8 @@ export function AskView() {
   const abort = useRef<AbortController | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Read here, so a bar's window loads the history the quick actions need (platform/clipboard).
+  const clips = useClipboard();
 
   useEffect(() => {
     input.current?.focus({ preventScroll: true });
@@ -57,6 +68,7 @@ export function AskView() {
     const prompt = text.trim();
     if (!prompt || streaming) return;
     setDraft("");
+    if (input.current) input.current.style.height = "auto";
     setError(null);
     const history: ChatMessage[] = [...chat.get(), { role: "user", content: prompt }];
     chat.set([...history, { role: "assistant", content: "" }]);
@@ -73,18 +85,18 @@ export function AskView() {
       }, abort.current.signal);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(msg === "no-key" ? t("Kein API-Schlüssel für {p} – in den Einstellungen eintragen.", { p: providerInfo[provider].label }) : tBackend(msg));
-      // Remove the empty reply bubble again.
-      chat.set((m) => (m.at(-1)?.content === "" ? m.slice(0, -1) : m));
+      setError(msg === "no-key" ? t("Kein API-Schlüssel für {p}, in den Einstellungen eintragen.", { p: t(providerInfo[provider].label) }) : tBackend(msg));
     } finally {
+      // An empty reply bubble (an error, or Stop before any text) would go out with the next question, which providers refuse.
+      chat.set((m) => (m.at(-1)?.content === "" ? m.slice(0, -1) : m));
       setStreaming(false);
     }
   };
 
   const runQuick = (q: (typeof quick)[number]) => {
-    const latest = clipboard.get().find((c) => c.kind === "text" || c.kind === "link");
+    const latest = clips.find((c) => c.kind === "text" || c.kind === "link");
     if (!latest) {
-      setError(t("Zuerst einen Text kopieren – die Schnellaktionen arbeiten mit der Zwischenablage."));
+      setError(t("Zuerst einen Text kopieren. Die Schnellaktionen arbeiten mit der Zwischenablage."));
       return;
     }
     void send(q.prompt(latest.text));
@@ -96,9 +108,9 @@ export function AskView() {
         <button
           onClick={() => navigate("settings", "ask")}
           title={t("Modell in den Einstellungen ändern")}
-          className="mr-1 max-w-40 truncate text-caption text-label-3 hover:text-label-2"
+          className="me-1 max-w-40 truncate text-caption text-label-3 hover:text-label-2"
         >
-          {config.model || providerInfo[provider].label}
+          {config.model || t(providerInfo[provider].label)}
         </button>
         <HeaderButton
           label={t("Chat leeren")}
@@ -125,7 +137,7 @@ export function AskView() {
                   onClick={() => runQuick(q)}
                   className="pressable pressable-fill flex h-7 items-center gap-1.5 rounded-full bg-fill-1 px-3 text-footnote text-label-2"
                 >
-                  <q.icon size={13} weight="bold" /> {t(q.label)}
+                  <q.icon size={13} weight="bold" /> {t(q.label, { lang: systemLanguage() })}
                 </button>
               ))}
             </div>
@@ -157,7 +169,7 @@ export function AskView() {
       </AnimatePresence>
 
       <form
-        className="mt-1 flex items-end gap-2 rounded-[16px] bg-fill-1 py-1.5 pr-1.5 pl-3"
+        className="mt-1 flex items-end gap-2 rounded-[16px] bg-fill-1 py-1.5 pe-1.5 ps-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send(draft);
@@ -175,7 +187,8 @@ export function AskView() {
             e.target.style.height = `${Math.min(e.target.scrollHeight, 54)}px`;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            // Enter that confirms an IME conversion (keyCode 229 in Safari) is not a send.
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault();
               void send(draft);
             }
@@ -191,7 +204,7 @@ export function AskView() {
             type="submit"
             aria-label={t("Senden")}
             disabled={!draft.trim()}
-            className="pressable flex size-6 shrink-0 items-center justify-center rounded-full bg-label text-black transition-opacity duration-150 disabled:opacity-25"
+            className="pressable m3-morph flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-opacity duration-150 disabled:opacity-25"
           >
             <ArrowUp size={13} weight="bold" />
           </button>
@@ -213,21 +226,23 @@ function Bubble({ message, streaming }: { message: ChatMessage; streaming: boole
       transition={content.enter}
     >
       <div
-        className={`relative max-w-[85%] text-body whitespace-pre-wrap ${
-          user ? "rounded-[14px] rounded-br-[4px] bg-fill-2 px-3 py-1.5 text-label" : "px-1 text-label-2"
+        className={`relative max-w-[85%] text-body whitespace-pre-wrap [overflow-wrap:anywhere] ${
+          user ? "rounded-[14px] rounded-ee-[4px] bg-fill-2 px-3 py-1.5 text-label" : "px-1 text-label-2"
         }`}
       >
         {message.content}
-        {streaming && <span className="ml-0.5 inline-block h-3.5 w-[2px] translate-y-[2px] animate-pulse bg-label-2" />}
+        {streaming && <span className="ms-0.5 inline-block h-3.5 w-[2px] translate-y-[2px] motion-safe:animate-pulse bg-label-2" />}
         {!user && !streaming && message.content && (
           <button
             aria-label={t("Kopieren")}
             onClick={() => {
-              void navigator.clipboard.writeText(message.content);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1200);
+              // A denied clipboard shows no "copied".
+              void navigator.clipboard.writeText(message.content).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              }, () => {});
             }}
-            className="pressable mt-1 flex items-center gap-1 text-caption text-label-4 opacity-0 group-hover:opacity-100 hover:text-label-2"
+            className="pressable mt-1 flex items-center gap-1 text-caption text-label-4 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-label-2"
           >
             {copied ? <Check size={11} weight="bold" /> : <Copy size={11} weight="bold" />} {copied ? t("Kopiert") : t("Kopieren")}
           </button>

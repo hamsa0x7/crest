@@ -20,6 +20,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -29,7 +30,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use windows::core::w;
 use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
 use windows::Win32::Security::Cryptography::{
@@ -43,6 +44,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 
 /// App-specific DPAPI entropy: other programs of the same user can't decrypt the
 /// file by calling DPAPI blindly.
+// The L4-Notchbar names here and in protect() predate Crest; neither is ever shown, so renaming them gains nothing.
 const ENTROPY: &[u8] = b"L4-Notchbar vault v1";
 /// Unlocked stays unlocked this long after the last action (the UI also locks on leave).
 const UNLOCK_IDLE: Duration = Duration::from_secs(120);
@@ -130,12 +132,23 @@ pub struct VaultState {
     pending: Mutex<Option<Pending>>,
     /// Windows Hello key, only while unlocked.
     hello_key: Mutex<Option<[u8; 32]>>,
+    /// A Hello setup is waiting for its prompt. A second one would replace the TPM key the first sealed with.
+    enabling: AtomicBool,
+}
+
+/// Clears `enabling` on every way out of `vault_hello_enable`.
+struct Enabling<'a>(&'a AtomicBool);
+
+impl Drop for Enabling<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 // ---------- File + DPAPI ----------
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = crate::portable::app_data_dir(app).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("vault.bin"))
 }
@@ -170,7 +183,20 @@ fn unprotect(cipher: &[u8]) -> Result<Vec<u8>, String> {
 
 fn load(app: &AppHandle) -> Result<Data, String> {
     let path = path(app)?;
-    let Ok(cipher) = std::fs::read(&path) else { return Ok(Data::default()) };
+    // Only a missing file is an empty vault: a locked or offline one must not be saved over. Antivirus, backup and
+    // sync tools hold the file for a moment, so a failed read is retried, then reported as busy, not as damaged.
+    let mut tries = 0;
+    let cipher = loop {
+        match std::fs::read(&path) {
+            Ok(c) => break c,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Data::default()),
+            Err(_) if tries < 2 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => return Err("busy".into()),
+        }
+    };
     let plain = unprotect(&cipher)?;
     serde_json::from_slice(&plain).map_err(|_| "unreadable".to_string())
 }
@@ -195,7 +221,7 @@ fn load_full(app: &AppHandle, state: &VaultState) -> Result<Data, String> {
     Ok(data)
 }
 
-/// Atomic: temp file, then rename, so a crash never leaves half a vault.
+/// Atomic and flushed: a crash or a power cut never leaves half a vault.
 /// With Windows Hello the secrets are resealed (if opened) and never written in the clear.
 fn save(app: &AppHandle, data: &Data) -> Result<(), String> {
     let path = path(app)?;
@@ -211,9 +237,7 @@ fn save(app: &AppHandle, data: &Data) -> Result<(), String> {
     }
     let plain = serde_json::to_vec(&out).map_err(|e| e.to_string())?;
     let cipher = protect(&plain)?;
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, cipher).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    crate::write_atomic(&path, &cipher).map_err(|e| e.to_string())
 }
 
 fn now_secs() -> u64 {
@@ -277,6 +301,8 @@ pub struct Status {
     locked_for: u64,
     /// The file exists but can't be decrypted (other Windows user, damaged).
     unreadable: bool,
+    /// Another program holds the file right now: try again, nothing is wrong with it.
+    busy: bool,
     /// Windows Hello unlocks instead of the PIN.
     hello: bool,
     items: Vec<ItemInfo>,
@@ -294,6 +320,7 @@ pub fn vault_status(app: AppHandle, state: State<'_, VaultState>) -> Status {
             pin_totp: data.pin_totp,
             locked_for: data.locked_until.saturating_sub(now_secs()),
             unreadable: false,
+            busy: false,
             hello: data.hello.is_some(),
             items: data
                 .items
@@ -301,7 +328,7 @@ pub fn vault_status(app: AppHandle, state: State<'_, VaultState>) -> Status {
                 .map(|i| ItemInfo { id: i.id.clone(), kind: i.kind, name: i.name.clone(), username: i.username.clone(), period: i.otp.period })
                 .collect(),
         },
-        Err(_) => Status { has_pin: false, unlocked: false, pin_passwords: true, pin_totp: true, locked_for: 0, unreadable: true, hello: false, items: Vec::new() },
+        Err(e) => Status { has_pin: false, unlocked: false, pin_passwords: true, pin_totp: true, locked_for: 0, unreadable: e != "busy", busy: e == "busy", hello: false, items: Vec::new() },
     }
 }
 
@@ -478,6 +505,16 @@ pub fn vault_copy(id: String, field: String, app: AppHandle, state: State<'_, Va
     copy_private(&text, clear)
 }
 
+/// The password in the open form, which may not be saved yet (a generated one): copied the same private way, and
+/// emptied after 30 s. It is already in the page, so nothing new leaves the vault and no PIN is asked.
+#[tauri::command]
+pub fn vault_copy_text(text: String) -> Result<(), String> {
+    if text.is_empty() {
+        return Err("empty".into());
+    }
+    copy_private(&text, true)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Code {
@@ -491,8 +528,11 @@ pub struct Code {
 #[tauri::command]
 pub fn vault_codes(app: AppHandle, state: State<'_, VaultState>) -> Result<Vec<Code>, String> {
     let _guard = state.lock.lock().unwrap();
+    // The view polls this: only the user's own actions may slide the idle timer, or an open view never relocks.
+    let deadline = *state.unlocked_until.lock().unwrap();
     let data = load_full(&app, &state)?;
     require(&state, data.pin_totp)?;
+    *state.unlocked_until.lock().unwrap() = deadline;
     let now = now_secs();
     data.items
         .iter()
@@ -549,12 +589,14 @@ pub struct Scan {
     account: String,
 }
 
-/// Reads a QR code from the clipboard (screenshot or copied image file).
+/// Reads a QR code from the clipboard (screenshot or copied image file) and empties it after a valid code.
 /// Errors: "no-image", "no-qr", "not-otp".
 #[tauri::command]
 pub async fn vault_scan(state: State<'_, VaultState>) -> Result<Scan, String> {
-    let text = tauri::async_runtime::spawn_blocking(scan_clipboard).await.map_err(|e| e.to_string())??;
+    let (text, seq) = tauri::async_runtime::spawn_blocking(scan_clipboard).await.map_err(|e| e.to_string())??;
     let (secret, otp, issuer, account) = parse_otpauth(&text).ok_or("not-otp")?;
+    // The screenshot holds the seed in the clear: it must not stay in the clipboard or its histories.
+    thread::spawn(move || clear_if_unchanged(seq));
     *state.pending.lock().unwrap() = Some(Pending { secret, otp });
     Ok(Scan { issuer, account })
 }
@@ -590,6 +632,11 @@ pub async fn vault_hello_unlock(app: AppHandle, state: State<'_, VaultState>) ->
 /// Turns Windows Hello on. Needs the PIN unlock first; creates the TPM key (prompt).
 #[tauri::command]
 pub async fn vault_hello_enable(app: AppHandle, state: State<'_, VaultState>) -> Result<(), String> {
+    // A second click while the prompt is up: the first call finishes the job.
+    if state.enabling.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let _enabling = Enabling(&state.enabling);
     {
         let _guard = state.lock.lock().unwrap();
         let data = load(&app)?;
@@ -608,6 +655,9 @@ pub async fn vault_hello_enable(app: AppHandle, state: State<'_, VaultState>) ->
         .map_err(|e| e.to_string())??;
     let _guard = state.lock.lock().unwrap();
     let mut data = load(&app)?;
+    if data.hello.is_some() {
+        return Ok(());
+    }
     data.hello = Some(Hello { challenge: base64::engine::general_purpose::STANDARD.encode(&challenge), sealed: String::new() });
     data.key = Some(key);
     save(&app, &data)?;
@@ -668,7 +718,7 @@ mod hello {
     use windows::Security::Cryptography::CryptographicBuffer;
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    const NAME: &str = "L4-Notchbar Vault";
+    const NAME: &str = "Crest Vault";
 
     fn init() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -792,7 +842,7 @@ fn parse_otpauth(url: &str) -> Option<(String, Otp, String, String)> {
         return None;
     }
     let (label, query) = rest.split_once('?').unwrap_or((rest, ""));
-    let label = percent_decode(label);
+    let label = percent_decode(label, false);
     let (label_issuer, account) = match label.split_once(':') {
         Some((i, a)) => (i.trim().to_string(), a.trim().to_string()),
         None => (String::new(), label.trim().to_string()),
@@ -801,7 +851,7 @@ fn parse_otpauth(url: &str) -> Option<(String, Otp, String, String)> {
     let (mut secret, mut issuer) = (None, None);
     for pair in query.split('&') {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        let v = percent_decode(v);
+        let v = percent_decode(v, true);
         match k.to_ascii_lowercase().as_str() {
             "secret" => secret = normalize_secret(&v),
             "issuer" => issuer = Some(v.trim().to_string()),
@@ -817,7 +867,8 @@ fn parse_otpauth(url: &str) -> Option<(String, Otp, String, String)> {
     Some((secret?, otp, issuer.filter(|i| !i.is_empty()).unwrap_or(label_issuer), account))
 }
 
-fn percent_decode(s: &str) -> String {
+/// `plus`: '+' is a space (query values), in a path it is a literal plus.
+fn percent_decode(s: &str, plus: bool) -> String {
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -830,7 +881,7 @@ fn percent_decode(s: &str) -> String {
                 continue;
             }
         }
-        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        out.push(if plus && bytes[i] == b'+' { b' ' } else { bytes[i] });
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -838,33 +889,26 @@ fn percent_decode(s: &str) -> String {
 
 // ---------- QR from the clipboard ----------
 
-fn scan_clipboard() -> Result<String, String> {
+/// The QR text and the clipboard sequence number it was read at.
+fn scan_clipboard() -> Result<(String, u32), String> {
+    let seq = unsafe { GetClipboardSequenceNumber() };
     let mut clipboard = arboard::Clipboard::new().map_err(|_| "no-image")?;
+    // Over white: a code on a transparent background reads too (qr.rs).
     let (w, h, luma) = if let Ok(img) = clipboard.get_image() {
-        let luma: Vec<u8> = img
-            .bytes
-            .chunks_exact(4)
-            .map(|p| ((p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000) as u8)
-            .collect();
-        (img.width, img.height, luma)
+        (img.width, img.height, crate::qr::luma_over_white(&img.bytes))
     } else if let Some(file) = clipboard.get().file_list().ok().and_then(|f| f.into_iter().next()) {
-        let img = image::open(file).map_err(|_| "no-image")?.to_luma8();
-        (img.width() as usize, img.height() as usize, img.into_raw())
+        let img = image::open(file).map_err(|_| "no-image")?.to_rgba8();
+        (img.width() as usize, img.height() as usize, crate::qr::luma_over_white(img.as_raw()))
     } else {
         return Err("no-image".into());
     };
-    let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| luma[y * w + x]);
-    prepared
-        .detect_grids()
-        .into_iter()
-        .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
-        .ok_or_else(|| "no-qr".into())
+    crate::qr::decode(w, h, &luma).map(|text| (text, seq)).ok_or_else(|| "no-qr".into())
 }
 
 // ---------- Private clipboard ----------
 
 /// Writes text and marks it so clipboard histories skip it (KeePass/1Password convention).
-fn copy_private(text: &str, clear: bool) -> Result<(), String> {
+pub(crate) fn copy_private(text: &str, clear: bool) -> Result<(), String> {
     unsafe {
         let mut opened = false;
         for _ in 0..10 {
@@ -892,18 +936,41 @@ fn copy_private(text: &str, clear: bool) -> Result<(), String> {
     }
     if clear {
         let seq = unsafe { GetClipboardSequenceNumber() };
+        SECRET_SEQ.store(seq, Ordering::Relaxed);
         thread::spawn(move || {
             thread::sleep(CLEAR_AFTER);
-            // Only if nothing new was copied in between.
-            if unsafe { GetClipboardSequenceNumber() } == seq && unsafe { OpenClipboard(None) }.is_ok() {
-                unsafe {
-                    let _ = EmptyClipboard();
-                    let _ = CloseClipboard();
-                }
-            }
+            clear_if_unchanged(seq);
         });
     }
     Ok(())
+}
+
+/// Sequence number of the last secret copied, for the clear when Crest quits (0: none).
+static SECRET_SEQ: AtomicU32 = AtomicU32::new(0);
+
+/// Empties the clipboard if nothing new was copied since `seq`. A clipboard manager can hold it open for a moment: retries.
+fn clear_if_unchanged(seq: u32) {
+    for _ in 0..10 {
+        if unsafe { GetClipboardSequenceNumber() } != seq {
+            return;
+        }
+        if unsafe { OpenClipboard(None) }.is_ok() {
+            unsafe {
+                let _ = EmptyClipboard();
+                let _ = CloseClipboard();
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// On quit the 30 s timer dies with the process: clear a copied secret now.
+pub fn clear_on_exit() {
+    let seq = SECRET_SEQ.swap(0, Ordering::Relaxed);
+    if seq != 0 {
+        clear_if_unchanged(seq);
+    }
 }
 
 fn bytes_of(wide: &[u16]) -> &[u8] {
@@ -968,6 +1035,8 @@ mod tests {
         assert_eq!(otp, Otp::default());
         assert_eq!(issuer, "ACME Co");
         assert_eq!(account, "john.doe@email.com");
+        let (_, _, issuer, plus) = parse_otpauth("otpauth://totp/Example:mario+lavoro@gmail.com?secret=HXDMVJECJJWSRB3H&issuer=A+B").unwrap();
+        assert_eq!((issuer.as_str(), plus.as_str()), ("A B", "mario+lavoro@gmail.com"));
         assert!(parse_otpauth("otpauth://hotp/x?secret=HXDMVJECJJWSRB3H").is_none());
         assert!(parse_input("jbsw y3dp ehpk 3pxp").is_ok());
         assert!(parse_input("not a key!").is_err());

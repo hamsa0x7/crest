@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Headphones, Microphone, MicrophoneSlash, PhoneDisconnect, SlidersHorizontal, SpeakerSimpleSlash, type Icon } from "@phosphor-icons/react";
+import { Headphones, Microphone, MicrophoneSlash, PhoneDisconnect, SlidersHorizontal, SpeakerSimpleSlash, type Icon } from "../../ui/iconset";
 import { DiscordLogo } from "../../ui/brands";
 import { content, springs } from "../../design/motion";
 import { t, tBackend } from "../../i18n";
 import { HeaderActions, HeaderButton } from "../../notch/header";
 import { navigate } from "../../notch/nav";
-import { discord, type DiscordCall } from "../../platform/services";
+import { discord, mockDiscord, type DiscordCall } from "../../platform/services";
+import { demo } from "../../dev/showcase-data";
 import { Button, Empty } from "../../ui/controls";
 import { discordState } from "./store";
 
@@ -55,7 +56,14 @@ export function DiscordView() {
                 ? t("Discord fragt einmal nach, ob die Notch deinen Sprachstatus sehen darf.")
                 : s.error ? tBackend(s.error) : undefined
           }
-          action={s.status === "no-config" ? <Button onClick={() => navigate("settings", "discord")}>{t("Einrichten")}</Button> : undefined}
+          action={
+            s.status === "no-config" ? (
+              <Button onClick={() => navigate("settings", "discord")}>{t("Einrichten")}</Button>
+            ) : demo && ready ? (
+              // Demo only: there is no Discord to join a call in, so a sample one starts here.
+              <Button onClick={() => mockDiscord.toggleCall()}>{t("Beispielanruf starten")}</Button>
+            ) : undefined
+          }
         />
       </>
     );
@@ -97,11 +105,15 @@ export function DiscordView() {
 /** Server icon; initials without one (like Discord itself). */
 export function GuildIcon({ call, size }: { call: DiscordCall; size: number }) {
   const name = call.guildName ?? call.channelName;
-  const initials = name
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 3);
+  // By code point, so an emoji is not cut in half.
+  const initials = Array.from(
+    name
+      .split(/\s+/)
+      .map((w) => Array.from(w)[0] ?? "")
+      .join(""),
+  )
+    .slice(0, 3)
+    .join("");
   const radius = size * 0.3;
   if (call.guildIcon) return <img src={call.guildIcon} alt="" draggable={false} className="shrink-0 object-cover" style={{ width: size, height: size, borderRadius: radius }} />;
   return (
@@ -139,7 +151,7 @@ function Members({ call }: { call: DiscordCall }) {
           <AnimatePresence>
             {m.muted && (
               <motion.span
-                className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-notch"
+                className="absolute -end-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-notch"
                 initial={{ opacity: 0, transform: "scale(0.9)" }}
                 animate={{ opacity: 1, transform: "scale(1)" }}
                 exit={{ opacity: 0, transform: "scale(0.9)" }}
@@ -151,14 +163,15 @@ function Members({ call }: { call: DiscordCall }) {
           </AnimatePresence>
         </motion.div>
       ))}
-      {rest > 0 && <span className="ml-0.5 text-caption font-medium text-label-3">+{rest}</span>}
+      {rest > 0 && <span className="ms-0.5 text-caption font-medium text-label-3">+{rest}</span>}
     </div>
   );
 }
 
 function RoundButton(props: { label: string; icon: Icon; onClick: () => void; active?: boolean; danger?: boolean }) {
   const I = props.icon;
-  const tone = props.danger ? "bg-red text-label" : props.active ? "bg-label text-notch" : "pressable-fill bg-fill-2 text-label";
+  // A filled disc takes Material's pressed corners; like the quick switches it stays a plain button, without Motion's scale.
+  const tone = props.danger ? "m3-morph bg-red text-label material:text-black" : props.active ? "m3-morph bg-primary text-notch material:text-on-primary" : "pressable-fill bg-fill-2 text-label";
   return (
     <button aria-label={props.label} title={props.label} onClick={props.onClick} className={`pressable flex size-11 items-center justify-center rounded-full ${tone}`}>
       <I size={20} weight="fill" />

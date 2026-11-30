@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { ArrowsLeftRight } from "@phosphor-icons/react";
+import { createStore } from "../../lib/store";
+import { ArrowsLeftRight } from "../../ui/iconset";
 import { Segmented, Select } from "../../ui/controls";
 import { locale, t } from "../../i18n";
+import { parseAmount } from "./parse";
 
 /*
  * Unit conversion (like OmniNotch's converter): length, weight, temperature,
@@ -83,29 +85,35 @@ export function convertUnit(cat: Category, value: number, from: string, to: stri
 function format(n: number): string {
   if (!Number.isFinite(n)) return "–";
   const abs = Math.abs(n);
-  return n.toLocaleString(locale(), { maximumFractionDigits: abs >= 1000 ? 2 : abs >= 1 ? 4 : 6 });
+  // Below 1 the significant digits count, so 0.0000123 does not round to 0.
+  return n.toLocaleString(locale(), abs >= 1 ? { maximumFractionDigits: abs >= 1000 ? 2 : 4 } : { maximumSignificantDigits: 4 });
 }
 
+/** The last category, and the last pair of units in each: the panel opens on them again. */
+const last = createStore<{ cat: Category; pairs: Partial<Record<Category, [string, string]>> }>({ cat: "length", pairs: {} }, { persist: "convert-units" });
+
 export function UnitsPanel() {
-  const [cat, setCat] = useState<Category>("length");
-  const [[from, to], setPair] = useState(defaults.length);
+  const saved = last.use();
+  // Saved by an older version, or a unit since removed: the defaults.
+  const cat: Category = saved?.cat in units ? saved.cat : "length";
+  const pair = saved?.pairs?.[cat];
+  const [from, to] = Array.isArray(pair) && pair.length === 2 && pair.every((id) => units[cat].some((u) => u.id === id)) ? pair : defaults[cat];
+  const setCat = (c: Category) => last.set((s) => ({ ...s, cat: c }));
+  const setPair = (p: [string, string]) => last.set((s) => ({ cat, pairs: { ...s?.pairs, [cat]: p } }));
   const [input, setInput] = useState("100");
 
-  // Comma and dot both work as decimal separators (1,5 = 1.5).
-  const value = Number(input.replace(",", "."));
-  const result = input.trim() === "" || Number.isNaN(value) ? null : convertUnit(cat, value, from, to);
+  const value = parseAmount(input, locale());
+  const result = value === null ? null : convertUnit(cat, value, from, to);
   const options = units[cat].map((u) => ({ value: u.id, label: t(u.label) }));
 
   return (
     <div className="flex h-full flex-col gap-3">
       <Segmented
         id="units-cat"
+        label={t("Einheiten")}
         size="sm"
         value={cat}
-        onChange={(c) => {
-          setCat(c);
-          setPair(defaults[c]);
-        }}
+        onChange={setCat}
         options={[
           { value: "length", label: t("Länge") },
           { value: "mass", label: t("Gewicht") },
@@ -119,6 +127,7 @@ export function UnitsPanel() {
           <input
             value={input}
             inputMode="decimal"
+            aria-label={t("Betrag")}
             onChange={(e) => setInput(e.target.value.replace(/[^\d.,-]/g, ""))}
             className="tabular w-full bg-transparent text-[22px] leading-7 font-semibold tracking-[-0.02em] text-label outline-none"
           />
