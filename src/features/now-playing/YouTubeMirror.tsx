@@ -88,7 +88,9 @@ export function extractYouTubeId(text: string): string | null {
 }
 
 /** More drift than this (s) from the browser's position triggers a seek. */
-const MAX_DRIFT = 1.5;
+const MAX_DRIFT = 0.6;
+/** Minimum ms between sync seeks so YouTube has time to buffer without stuttering. */
+const SEEK_COOLDOWN_MS = 2500;
 /** YouTube player errors meaning "can't play here". */
 const FATAL_ERRORS = new Set([2, 5, 100, 101, 150, 153]);
 
@@ -112,9 +114,18 @@ export function YouTubeMirror({
   const frame = useRef<HTMLIFrameElement>(null);
   const time = useRef(-1);
   const state = useRef(-1);
+  const lastSeekAt = useRef(0);
   const isCustom = videoId === customVideo.get();
   const isPipOpen = pipOpen.use();
   const yieldToPip = !isPipWindow && isPipOpen;
+  // Anchor positionMs to performance.now() so tick() can extrapolate live playback
+  // even when the parent (e.g. NowPlayingView) doesn't re-render every second.
+  const posAnchor = useRef({ ms: positionMs, at: performance.now() });
+  const prevProps = useRef({ positionMs, playing });
+  if (prevProps.current.positionMs !== positionMs || prevProps.current.playing !== playing) {
+    posAnchor.current = { ms: positionMs, at: performance.now() };
+    prevProps.current = { positionMs, playing };
+  }
   const latest = useRef({ positionMs, playing, live, isCustom, yieldToPip });
   latest.current = { positionMs, playing, live, isCustom, yieldToPip };
 
@@ -140,6 +151,8 @@ export function YouTubeMirror({
   useEffect(() => {
     time.current = -1;
     state.current = -1;
+    lastSeekAt.current = 0;
+    posAnchor.current = { ms: latest.current.positionMs, at: performance.now() };
     if (latest.current.isCustom) {
       customVideoPlaying.set(true);
       customVideoProgress.set({ time: 0, duration: 0 });
@@ -203,7 +216,7 @@ export function YouTubeMirror({
 
     const tick = window.setInterval(() => {
       listen();
-      const { positionMs, playing, live, isCustom, yieldToPip } = latest.current;
+      const { playing, live, isCustom, yieldToPip } = latest.current;
 
       if (yieldToPip) {
         if (state.current === 1) command("pauseVideo");
@@ -215,13 +228,18 @@ export function YouTubeMirror({
         if (shouldPlay && (state.current === 2 || state.current === 5)) command("playVideo");
         if (!shouldPlay && state.current === 1) command("pauseVideo");
       } else {
-        if (!live && time.current >= 0 && Math.abs(time.current - positionMs / 1000) > MAX_DRIFT) {
-          command("seekTo", [positionMs / 1000, true]);
+        const now = performance.now();
+        const expectedSec = playing
+          ? (posAnchor.current.ms + (now - posAnchor.current.at)) / 1000
+          : posAnchor.current.ms / 1000;
+        if (!live && time.current >= 0 && Math.abs(time.current - expectedSec) > MAX_DRIFT && now - lastSeekAt.current > SEEK_COOLDOWN_MS) {
+          lastSeekAt.current = now;
+          command("seekTo", [playing ? expectedSec + 0.25 : expectedSec, true]);
         }
         if (playing && state.current !== 1 && state.current !== 3) command("playVideo");
         if (!playing && state.current === 1) command("pauseVideo");
       }
-    }, 1000);
+    }, 500);
 
     return () => {
       postCommandFn = null;
