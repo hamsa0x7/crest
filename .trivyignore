@@ -1,4 +1,0 @@
-# Trivy vulnerability & secret scanner ignore list
-# Test keys and mock tokens (false positives)
-private-key
-jwt-token
