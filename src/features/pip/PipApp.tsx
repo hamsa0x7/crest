@@ -22,7 +22,7 @@ export function PipApp() {
   const np = useNowPlaying();
   const customId = customVideo.use();
   const video = useMirrorVideo(np?.videoId);
-  const isCustom = Boolean(customId && (!np?.appId || customId === np?.videoId));
+  const isCustom = Boolean(video && customId === video);
   const customPlaying = customVideoPlaying.use();
   const customProgress = customVideoProgress.use();
 

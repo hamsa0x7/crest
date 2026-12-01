@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { createStore } from "../../lib/store";
+import { isPipWindow } from "../../lib/windowKind";
+import { isNative } from "../../platform/native";
 
 /** Videos whose owner disabled embedding (or that failed): back to the artwork. */
 export const unembeddable = createStore<string[]>([]);
@@ -8,7 +12,8 @@ export const unembeddable = createStore<string[]>([]);
 const CUSTOM_VIDEO_KEY = "cupcake:custom-video";
 function readStoredCustomVideo(): string | null {
   try {
-    return typeof localStorage !== "undefined" ? localStorage.getItem(CUSTOM_VIDEO_KEY) || null : null;
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(CUSTOM_VIDEO_KEY) : null;
+    return raw ? extractYouTubeId(raw) : null;
   } catch {
     return null;
   }
@@ -27,9 +32,16 @@ customVideo.subscribe(() => {
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (e.key === CUSTOM_VIDEO_KEY) {
-      customVideo.set(e.newValue || null);
+      customVideo.set(readStoredCustomVideo());
     }
   });
+}
+
+/** Tracks whether the PiP window is open so the Notch player yields audible playback to PiP. */
+const pipOpen = createStore<boolean>(false);
+if (isNative && !isPipWindow) {
+  void invoke<boolean>("is_pip_open").then((open) => pipOpen.set(open)).catch(() => {});
+  void listen<boolean>("pip://open", (e) => pipOpen.set(Boolean(e.payload))).catch(() => {});
 }
 export const customVideoPlaying = createStore<boolean>(true);
 export const customVideoProgress = createStore<{ time: number; duration: number }>({ time: 0, duration: 0 });
@@ -101,16 +113,18 @@ export function YouTubeMirror({
   const time = useRef(-1);
   const state = useRef(-1);
   const isCustom = videoId === customVideo.get();
-  const latest = useRef({ positionMs, playing, live, isCustom });
-  latest.current = { positionMs, playing, live, isCustom };
+  const isPipOpen = pipOpen.use();
+  const yieldToPip = !isPipWindow && isPipOpen;
+  const latest = useRef({ positionMs, playing, live, isCustom, yieldToPip });
+  latest.current = { positionMs, playing, live, isCustom, yieldToPip };
 
   // The start position only matters when a new video loads.
   const src = useMemo(() => {
     const start = Math.max(0, Math.floor(latest.current.positionMs / 1000));
     const params = new URLSearchParams({
       enablejsapi: "1",
-      mute: isCustom ? "0" : "1",
-      autoplay: "1",
+      mute: isCustom && !latest.current.yieldToPip ? "0" : "1",
+      autoplay: latest.current.yieldToPip ? "0" : "1",
       controls: "0",
       disablekb: "1",
       fs: "0",
@@ -150,12 +164,13 @@ export function YouTubeMirror({
         return;
       }
       if (data.event === "onReady") {
-        if (latest.current.isCustom) {
+        if (latest.current.isCustom && !latest.current.yieldToPip) {
           command("unMute");
           command("setVolume", [100]);
           command("playVideo");
         } else {
           command("mute");
+          if (latest.current.yieldToPip) command("pauseVideo");
         }
       }
       if (data.event === "infoDelivery" && data.info && typeof data.info === "object") {
@@ -188,7 +203,12 @@ export function YouTubeMirror({
 
     const tick = window.setInterval(() => {
       listen();
-      const { positionMs, playing, live, isCustom } = latest.current;
+      const { positionMs, playing, live, isCustom, yieldToPip } = latest.current;
+
+      if (yieldToPip) {
+        if (state.current === 1) command("pauseVideo");
+        return;
+      }
 
       if (isCustom) {
         const shouldPlay = customVideoPlaying.get();
