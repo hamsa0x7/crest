@@ -107,7 +107,7 @@ export function NowPlayingView() {
         <div className="relative mb-3 aspect-video w-full overflow-hidden rounded-[14px] bg-black border border-separator shadow-lg shrink-0">
           <YouTubeMirror
             videoId={video}
-            positionMs={(np.position ?? 0) * 1000}
+            positionMs={livePosition(np) * 1000}
             playing={!!np.isPlaying}
             live={!np.duration}
             className="size-full"

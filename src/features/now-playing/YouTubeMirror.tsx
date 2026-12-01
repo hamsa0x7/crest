@@ -4,8 +4,33 @@ import { createStore } from "../../lib/store";
 /** Videos whose owner disabled embedding (or that failed): back to the artwork. */
 export const unembeddable = createStore<string[]>([]);
 
-/** A manually chosen or pasted video ID to play in Notch or PiP. */
-export const customVideo = createStore<string | null>(null);
+/** A manually chosen or pasted video ID to play in Notch or PiP, synced across windows via localStorage. */
+const CUSTOM_VIDEO_KEY = "cupcake:custom-video";
+function readStoredCustomVideo(): string | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(CUSTOM_VIDEO_KEY) || null : null;
+  } catch {
+    return null;
+  }
+}
+export const customVideo = createStore<string | null>(readStoredCustomVideo());
+customVideo.subscribe(() => {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const id = customVideo.get();
+    if (id) localStorage.setItem(CUSTOM_VIDEO_KEY, id);
+    else localStorage.removeItem(CUSTOM_VIDEO_KEY);
+  } catch {
+    // ignore storage errors
+  }
+});
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key === CUSTOM_VIDEO_KEY) {
+      customVideo.set(e.newValue || null);
+    }
+  });
+}
 export const customVideoPlaying = createStore<boolean>(true);
 export const customVideoProgress = createStore<{ time: number; duration: number }>({ time: 0, duration: 0 });
 
@@ -101,9 +126,14 @@ export function YouTubeMirror({
   useEffect(() => {
     time.current = -1;
     state.current = -1;
+    if (latest.current.isCustom) {
+      customVideoPlaying.set(true);
+      customVideoProgress.set({ time: 0, duration: 0 });
+    }
     const post = (message: object) =>
       frame.current?.contentWindow?.postMessage(JSON.stringify(message), "https://www.youtube-nocookie.com");
     const command = (func: string, args: unknown[] = []) => post({ event: "command", func, args, id: 1, channel: "widget" });
+    const listen = () => post({ event: "listening", id: 1, channel: "widget" });
 
     postCommandFn = command;
     while (pendingCommands.length > 0) {
@@ -139,7 +169,9 @@ export function YouTubeMirror({
         }
         if (typeof info.playerState === "number") {
           state.current = info.playerState;
-          if (latest.current.isCustom) {
+          // Only sync play/pause on settled states (1 = playing, 2 = paused, 0 = ended).
+          // Updating on buffering (3) or unstarted (-1) would flip customVideoPlaying to false and cause tick() to pause it ~2s later.
+          if (latest.current.isCustom && (info.playerState === 1 || info.playerState === 2 || info.playerState === 0)) {
             customVideoPlaying.set(info.playerState === 1);
           }
         }
@@ -150,25 +182,30 @@ export function YouTubeMirror({
     };
     window.addEventListener("message", onMessage);
 
+    const el = frame.current;
+    el?.addEventListener("load", listen);
+    listen();
+
     const tick = window.setInterval(() => {
-      post({ event: "listening", id: 1, channel: "widget" });
+      listen();
       const { positionMs, playing, live, isCustom } = latest.current;
 
       if (isCustom) {
         const shouldPlay = customVideoPlaying.get();
-        if (shouldPlay && state.current === 2) command("playVideo");
+        if (shouldPlay && (state.current === 2 || state.current === 5)) command("playVideo");
         if (!shouldPlay && state.current === 1) command("pauseVideo");
       } else {
         if (!live && time.current >= 0 && Math.abs(time.current - positionMs / 1000) > MAX_DRIFT) {
           command("seekTo", [positionMs / 1000, true]);
         }
-        if (playing && state.current !== 1) command("playVideo");
+        if (playing && state.current !== 1 && state.current !== 3) command("playVideo");
         if (!playing && state.current === 1) command("pauseVideo");
       }
     }, 1000);
 
     return () => {
       postCommandFn = null;
+      el?.removeEventListener("load", listen);
       window.removeEventListener("message", onMessage);
       window.clearInterval(tick);
     };

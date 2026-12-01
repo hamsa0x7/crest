@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type WheelEvent } from "r
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowDownLeft, FastForward, Pause, Play, PictureInPicture, Rewind, X } from "../../ui/iconset";
-import { media, useNowPlaying } from "../../platform/media";
+import { livePosition, media, useNowPlaying } from "../../platform/media";
 import {
   YouTubeMirror,
   useMirrorVideo,
@@ -27,7 +27,7 @@ export function PipApp() {
   const customProgress = customVideoProgress.use();
 
   const playing = isCustom ? customPlaying : !!np?.isPlaying;
-  const positionMs = isCustom ? customProgress.time * 1000 : (np?.position ?? 0) * 1000;
+  const positionMs = isCustom ? customProgress.time * 1000 : (np ? livePosition(np) * 1000 : 0);
   const durationMs = isCustom ? customProgress.duration * 1000 : (np?.duration ?? 0) * 1000;
   const [hovered, setHovered] = useState(false);
   const [manualUrl, setManualUrl] = useState("");
@@ -74,7 +74,7 @@ export function PipApp() {
       className="relative size-full select-none overflow-hidden rounded-[14px] bg-black border border-separator shadow-2xl"
     >
       {video ? (
-        <YouTubeMirror videoId={video} positionMs={positionMs} playing={playing} live={!durationMs} className="size-full" />
+        <YouTubeMirror videoId={video} positionMs={positionMs} playing={playing} live={!durationMs} className="size-full pointer-events-none" />
       ) : np?.artwork ? (
         <img
           src={np.artwork}
@@ -117,13 +117,12 @@ export function PipApp() {
 
       {/* Hover Controls Overlay */}
       <div
-        onMouseDown={startDrag}
         className={`pointer-events-none absolute inset-0 z-30 flex flex-col justify-between bg-black/60 p-2.5 transition-opacity duration-200 ${
-          hovered ? "pointer-events-auto opacity-100" : "opacity-0"
+          hovered ? "opacity-100" : "opacity-0"
         }`}
       >
         {/* Top Header */}
-        <div className="flex items-center justify-between gap-2">
+        <div className={`flex items-center justify-between gap-2 ${hovered ? "pointer-events-auto" : "pointer-events-none"}`}>
           <div className="min-w-0 flex-1">
             <Marquee
               text={
@@ -161,7 +160,7 @@ export function PipApp() {
         </div>
 
         {/* Bottom Controls */}
-        <div className="flex flex-col gap-1.5">
+        <div className={`flex flex-col gap-1.5 ${hovered ? "pointer-events-auto" : "pointer-events-none"}`}>
           {/* Progress bar */}
           <div
             onClick={(e) => {
